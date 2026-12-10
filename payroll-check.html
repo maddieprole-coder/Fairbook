@@ -244,6 +244,11 @@ table.grid { border-collapse: separate; border-spacing: 0; font-size: 12px; font
   .tbl th { position: static; }
 }
 
+/* holiday forms: yellow until ticked as received */
+.tbl tr.rowwarn td { background: var(--rev-soft); }
+.tbl tr.rowwarn td:first-child { box-shadow: inset 3px 0 0 var(--rev); }
+.tbl tr.rowok td:first-child { box-shadow: inset 3px 0 0 var(--pass); }
+
 </style>
 </head>
 <body>
@@ -1646,6 +1651,7 @@ var o=[];var l=Array.isArray(e);for(f=n.s.c;f<=n.e.c;++f)s[f]=ya(f);for(var c=n.
   }
 
   function renderResult(f, out) {
+    applyForms(f);
     var R = f.result, T = R.totals;
     var hasRev = R.reviewCount > 0;
     var rangeTxt = R.dateRange ? fmtDate(R.dateRange.from) + ' – ' + fmtDate(R.dateRange.to) : '';
@@ -1655,8 +1661,8 @@ var o=[];var l=Array.isArray(e);for(f=n.s.c;f<=n.e.c;++f)s[f]=ya(f);for(var c=n.
         '<div class="light" aria-hidden="true"><i class="r"></i><i class="a"></i><i class="g"></i></div>' +
         '<div><div class="verdict">' + (R.pass ? 'ALL PASS' : 'ISSUES FOUND') + '</div>' +
         '<div class="hero-sub">' + (R.pass
-          ? 'Every formula, total and input check passed' + (hasRev ? ', with <b>' + R.reviewCount + ' HR item' + (R.reviewCount > 1 ? 's' : '') + '</b> to review before payroll.' : '. Ready to sign off.')
-          : '<b>' + R.errorCount + ' error' + (R.errorCount > 1 ? 's' : '') + '</b> must be fixed before payroll' + (hasRev ? ', plus ' + R.reviewCount + ' HR item' + (R.reviewCount > 1 ? 's' : '') + ' to review.' : '.')) + '</div>' +
+          ? 'Every formula, total and input check passed' + (hasRev ? ', with <b>' + R.reviewCount + ' item' + (R.reviewCount > 1 ? 's' : '') + '</b> to review before payroll.' : '. Ready to sign off.')
+          : '<b>' + R.errorCount + ' error' + (R.errorCount > 1 ? 's' : '') + '</b> must be fixed before payroll' + (hasRev ? ', plus ' + R.reviewCount + ' item' + (R.reviewCount > 1 ? 's' : '') + ' to review.' : '.')) + '</div>' +
         '<div class="hero-meta"><span>' + esc(f.name) + '</span>' + (rangeTxt ? '<span>' + rangeTxt + '</span>' : '') +
           '<span>Tabs: ' + esc(R.clientName || '—') + ' + ' + esc(R.summaryName || 'no Summary') + '</span>' +
           (R.sites.length > 1 ? '<span>' + R.sites.length + ' sites</span>' : '') +
@@ -1764,34 +1770,68 @@ var o=[];var l=Array.isArray(e);for(f=n.s.c;f<=n.e.c;++f)s[f]=ya(f);for(var c=n.
     if (undated.length) out.push('cells ' + undated.join(', '));
     return out;
   }
-  function formsKey(f) { return 'payrollcheck.forms.' + (f.sha256 || f.name); }
+  // Ticks are kept per period and sites (not per exact file), so they survive fixing and re-saving the workbook,
+  // and per person (not per row), so they survive rows being inserted or moved.
+  function formsKey(f) {
+    var R = f.result, d = R && R.dateRange;
+    var sites = R ? Object.keys((R.sites || []).reduce(function (a, s) { a[s.site] = 1; return a; }, {})).sort().join(',') : '';
+    if (d) return 'payrollcheck.forms.' + new Date(d.from).toISOString().slice(0, 10) + '_' + new Date(d.to).toISOString().slice(0, 10) + '|' + sites;
+    return 'payrollcheck.forms.' + f.name.toLowerCase().replace(/\.[^.]+$/, '').replace(/\s*\(\d+\)$/, '');
+  }
+  function hk(h) { return [h.empNo, String(h.name || '').replace(/\s+/g, ' ').trim().toLowerCase(), h.site, h.dates[0] && h.dates[0].date ? new Date(h.dates[0].date).toISOString().slice(0, 10) : ''].join('|'); }
   function loadForms(f) { if (!f.forms) { try { f.forms = JSON.parse(store.getItem(formsKey(f)) || 'null'); } catch (e) { f.forms = null; } f.forms = f.forms || { ticked: {}, extra: [] }; } return f.forms; }
   function saveForms(f) { try { store.setItem(formsKey(f), JSON.stringify(f.forms)); } catch (e) { /* storage full or blocked */ } }
   function formsStatus(f) {
     var H = f.result.holidays, fm = loadForms(f);
-    var got = H.filter(function (h) { return fm.ticked[h.r]; }).length;
+    var got = H.filter(function (h) { return fm.ticked[hk(h)]; }).length;
     return { people: H.length, got: got, missing: H.length - got, extra: fm.extra.filter(function (x) { return x.name; }).length };
+  }
+  // Holiday forms feed the result: a holiday with no form ticked is a yellow review item until "Received" is ticked,
+  // and a form that is not on the spreadsheet is an error (the holiday would not be paid).
+  function applyForms(f) {
+    var R = f.result, fm = loadForms(f);
+    R.issues = R.issues.filter(function (i) { return !i.form; });
+    R.holidays.forEach(function (h) {
+      if (fm.ticked[hk(h)]) return;
+      var cell = (h.dates[0] && h.dates[0].cell) || '', pos = cell ? XLSX.utils.decode_cell(cell) : null;
+      R.issues.push({ sev: 'review', cat: 'holiday', sheet: R.clientName, cell: cell, r: pos ? pos.r : h.r, c: pos ? pos.c : null, who: h.who, form: true,
+        msg: 'Holiday form not ticked as received: ' + dateRanges(h.dates).join(', ') + ' (' + h.dates.length + ' day' + (h.dates.length === 1 ? '' : 's') + ', ' + hrs(h.holHours) + ' hrs)',
+        detail: 'Check the holiday form matches these exact dates, then tick Received on the Holiday dates tab.' });
+    });
+    fm.extra.filter(function (x) { return x.name; }).forEach(function (x) {
+      R.issues.push({ sev: 'error', cat: 'holiday', sheet: '', cell: '', r: null, c: null, who: x.name, form: true,
+        msg: 'Holiday form received but not on the spreadsheet' + (x.dates ? ': ' + x.dates : ''),
+        detail: 'Add the H days and holiday hours so the holiday is paid, then re-check. Remove it from the list on the Holiday dates tab if it was added by mistake.' });
+    });
+    var order = { error: 0, review: 1 };
+    R.issues.sort(function (a, b) { return order[a.sev] - order[b.sev]; });
+    var by = {}; PC.CATEGORIES.forEach(function (c) { by[c.id] = { errors: 0, reviews: 0 }; });
+    R.issues.forEach(function (i) { var b = by[i.cat] = by[i.cat] || { errors: 0, reviews: 0 }; if (i.sev === 'error') b.errors++; else b.reviews++; });
+    R.byCategory = by;
+    R.errorCount = R.issues.filter(function (i) { return i.sev === 'error'; }).length;
+    R.reviewCount = R.issues.length - R.errorCount;
+    R.pass = R.errorCount === 0;
   }
   function panelHoliday(f, p, out) {
     var H = f.result.holidays, fm = loadForms(f), st = formsStatus(f);
-    p.innerHTML = '<p class="muted" style="margin:0 0 12px">Everyone marked <b>H</b> on the timesheet, with the exact dates. Tick each person once their holiday form matches these dates. Then add any form you hold that is <b>not</b> on the spreadsheet. Ticks are remembered for this exact file.</p>' +
+    p.innerHTML = '<p class="muted" style="margin:0 0 12px">Everyone marked <b>H</b> on the timesheet, with the exact dates. Tick each person once their holiday form matches these dates. Then add any form you hold that is <b>not</b> on the spreadsheet. Until a form is ticked, that person shows as a yellow item to review. Ticks are remembered for this period, even if you fix the workbook and drop it in again.</p>' +
       '<div class="filters"><span class="sev ' + (st.missing ? 'review' : 'ok') + '">' + st.got + ' of ' + st.people + ' forms ticked</span>' + (st.extra ? '<span class="sev error">' + st.extra + ' form(s) not on the spreadsheet</span>' : '') +
       '<span class="grow"></span><button class="btn" type="button" data-act="holcsv">Download list</button></div>' +
       (H.length ? '<div class="table-wrap"><table class="tbl"><thead><tr><th>Form matches</th><th>Employee</th><th>Site</th><th>Holiday dates (from the H cells)</th><th class="num">Days</th><th class="num">Holiday hrs</th></tr></thead><tbody>' +
         H.map(function (h) {
-          return '<tr><td><label class="check" style="margin:0"><input type="checkbox" data-r="' + h.r + '"' + (fm.ticked[h.r] ? ' checked' : '') + '> Received</label></td><td>' + esc(h.who) + '</td><td>' + esc(h.site) + '</td><td>' + dateRanges(h.dates).map(esc).join('<br>') + '</td><td class="num">' + h.dates.length + '</td><td class="num">' + hrs(h.holHours) + '</td></tr>';
+          return '<tr class="' + (fm.ticked[hk(h)] ? 'rowok' : 'rowwarn') + '"><td><label class="check" style="margin:0"><input type="checkbox" data-k="' + esc(hk(h)) + '"' + (fm.ticked[hk(h)] ? ' checked' : '') + '> Received</label></td><td>' + esc(h.who) + '</td><td>' + esc(h.site) + '</td><td>' + dateRanges(h.dates).map(esc).join('<br>') + '</td><td class="num">' + h.dates.length + '</td><td class="num">' + hrs(h.holHours) + '</td></tr>';
         }).join('') + '</tbody></table></div>' : '<div class="none">Nobody is marked H this period.</div>') +
       '<h3 style="margin:18px 0 8px;font-size:14.5px">Holiday forms received that are not on the spreadsheet</h3>' +
       '<div class="extra-list">' + fm.extra.map(function (x, i) {
         return '<div class="grid4" style="grid-template-columns:1fr 1.4fr auto;margin:6px 0"><input class="search" style="max-width:none" data-xi="' + i + '" data-xf="name" placeholder="Employee" value="' + esc(x.name) + '"><input class="search" style="max-width:none" data-xi="' + i + '" data-xf="dates" placeholder="Dates on the form, e.g. 13–17 Apr" value="' + esc(x.dates) + '"><button class="iconbtn" type="button" data-xdel="' + i + '" aria-label="Remove">&times;</button></div>';
       }).join('') + '</div><button class="btn" type="button" data-act="addextra">+ Add a form</button>' +
       '<p class="muted small" style="margin-top:10px">A form with no matching H means the holiday was not entered, so the person would not be paid for it. Add the H days and holiday hours, then re-check.</p>';
-    $$('input[type=checkbox][data-r]', p).forEach(function (cb) { cb.addEventListener('change', function () { if (cb.checked) fm.ticked[cb.dataset.r] = true; else delete fm.ticked[cb.dataset.r]; saveForms(f); panelHoliday(f, p, out); }); });
-    $$('input[data-xi]', p).forEach(function (inp) { inp.addEventListener('change', function () { fm.extra[+inp.dataset.xi][inp.dataset.xf] = inp.value.trim(); saveForms(f); panelHoliday(f, p, out); }); });
-    $$('[data-xdel]', p).forEach(function (b) { b.addEventListener('click', function () { fm.extra.splice(+b.dataset.xdel, 1); saveForms(f); panelHoliday(f, p, out); }); });
+    $$('input[type=checkbox][data-k]', p).forEach(function (cb) { cb.addEventListener('change', function () { if (cb.checked) fm.ticked[cb.dataset.k] = true; else delete fm.ticked[cb.dataset.k]; saveForms(f); render(); }); });
+    $$('input[data-xi]', p).forEach(function (inp) { inp.addEventListener('change', function () { fm.extra[+inp.dataset.xi][inp.dataset.xf] = inp.value.trim(); saveForms(f); render(); }); });
+    $$('[data-xdel]', p).forEach(function (b) { b.addEventListener('click', function () { fm.extra.splice(+b.dataset.xdel, 1); saveForms(f); render(); }); });
     $('[data-act="addextra"]', p).addEventListener('click', function () { fm.extra.push({ name: '', dates: '' }); saveForms(f); panelHoliday(f, p, out); var ins = $$('input[data-xf="name"]', p); if (ins.length) ins[ins.length - 1].focus(); });
     $('[data-act="holcsv"]', p).addEventListener('click', function () {
-      var rows = [['Employee', 'Emp No', 'Site', 'Holiday dates', 'Days', 'Holiday hours', 'Form received']].concat(H.map(function (h) { return [h.name, h.empNo, h.site, dateRanges(h.dates).join('; '), h.dates.length, h.holHours, fm.ticked[h.r] ? 'Yes' : '']; }))
+      var rows = [['Employee', 'Emp No', 'Site', 'Holiday dates', 'Days', 'Holiday hours', 'Form received']].concat(H.map(function (h) { return [h.name, h.empNo, h.site, dateRanges(h.dates).join('; '), h.dates.length, h.holHours, fm.ticked[hk(h)] ? 'Yes' : '']; }))
         .concat(fm.extra.filter(function (x) { return x.name; }).map(function (x) { return [x.name, '', '', x.dates, '', '', 'FORM NOT ON SPREADSHEET']; }));
       var wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(rows), 'Holiday dates');
       XLSX.writeFile(wb, 'Holiday dates - ' + f.name.replace(/\.[^.]+$/, '') + '.xlsx');

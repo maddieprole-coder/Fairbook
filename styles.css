@@ -234,3 +234,8 @@ table.grid { border-collapse: separate; border-spacing: 0; font-size: 12px; font
   .table-wrap { max-height: none; overflow: visible; }
   .tbl th { position: static; }
 }
+
+/* holiday forms: yellow until ticked as received */
+.tbl tr.rowwarn td { background: var(--rev-soft); }
+.tbl tr.rowwarn td:first-child { box-shadow: inset 3px 0 0 var(--rev); }
+.tbl tr.rowok td:first-child { box-shadow: inset 3px 0 0 var(--pass); }
