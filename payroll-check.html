@@ -1137,6 +1137,24 @@ var o=[];var l=Array.isArray(e);for(f=n.s.c;f<=n.e.c;++f)s[f]=ya(f);for(var c=n.
       for (var j = 0; j < names.length; j++) if (names[j].toLowerCase().indexOf(lw) >= 0) return names[j];
       return null;
     }
+    // a stray cell far below the table (e.g. =SUM(B1:B1048501) at the bottom of the sheet) stretches the sheet to a
+    // million rows; leave such cells out of the sheet's range so the checks stay fast, and report them
+    var farCells = [];
+    wb.SheetNames.forEach(function (name) {
+      var sh = wb.Sheets[name]; if (!sh || !sh['!ref']) return;
+      var full = U.decode_range(sh['!ref']); if (full.e.r < 2000) return;
+      var keys = Object.keys(sh).filter(function (k) { return k[0] !== '!'; }), rows = {};
+      keys.forEach(function (k) { var cr = U.decode_cell(k); (rows[cr.r] = rows[cr.r] || []).push(k); });
+      var rs = Object.keys(rows).map(Number).sort(function (x, y) { return x - y; });
+      for (var i = 1; i < rs.length; i++) {
+        if (rs[i] - rs[i - 1] > 1000) {
+          var far = rs.slice(i); if (far.length > 20) break;
+          far.forEach(function (r) { rows[r].forEach(function (k) { farCells.push({ sheet: name, addr: k, cell: sh[k] }); }); });
+          full.e.r = rs[i - 1]; sh['!ref'] = U.encode_range(full);
+          break;
+        }
+      }
+    });
     var clientName = findSheet(cfg.clientSheet), summaryName = findSheet(cfg.summarySheet);
     var result = { config: cfg, sheets: wb.SheetNames.slice(), clientName: clientName, summaryName: summaryName, issues: issues, notes: notes,
       layout: null, employees: [], sites: [], totals: null, categories: CATEGORIES, period: null, holidays: [], summaryMap: [] };
@@ -1144,6 +1162,11 @@ var o=[];var l=Array.isArray(e);for(f=n.s.c;f<=n.e.c;++f)s[f]=ya(f);for(var c=n.
       add('error', 'input', '', null, null, '', 'No "' + cfg.clientSheet + '" tab found in this workbook', 'Tabs found: ' + wb.SheetNames.join(', ') + '. Change the tab name in Settings if yours is called something else.');
       return finish(result);
     }
+    farCells.forEach(function (x) {
+      var cr = U.decode_cell(x.addr), what = x.cell && x.cell.f ? 'formula =' + x.cell.f : 'value ' + JSON.stringify(x.cell ? x.cell.v : '');
+      add('review', 'input', x.sheet, cr.r, cr.c, '', 'Stray cell far below the table: ' + x.addr + ' holds ' + what,
+        'It is not part of the payroll, but it makes the sheet about ' + (cr.r + 1).toLocaleString('en-GB') + ' rows long, which makes the file slow. Delete it (Ctrl+End in Excel jumps to it).');
+    });
     var ws = wb.Sheets[clientName];
     if (!ws || !ws['!ref']) { add('error', 'input', clientName, null, null, '', 'The ' + clientName + ' tab is empty'); return finish(result); }
     function cellAt(r, c) { return ws[A(r, c)]; }

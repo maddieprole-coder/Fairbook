@@ -114,6 +114,17 @@ ok(th('Summary!AI7', /Difference shows/), 'Summary difference formula');
   ok(!dp.issues.some((i) => i.cell === 'B15' && /also used/.test(i.msg)), 'the matching row is not blamed for the different person');
 }
 
+// a stray formula a million rows down must not freeze the check
+{
+  const wb = read('demo-timesheet-clean-4Apr-1May.xlsx');
+  const ws = wb.Sheets.Client, rg = XLSX.utils.decode_range(ws['!ref']);
+  ws.B1048502 = { t: 'n', v: 0, f: 'SUM(B1:B1048501)' }; rg.e.r = 1048501; ws['!ref'] = XLSX.utils.encode_range(rg);
+  const t = Date.now(), R = PC.runChecks(XLSX, wb, {}, meta('demo-timesheet-clean-4Apr-1May.xlsx'));
+  ok(Date.now() - t < 5000, 'a stray cell at row 1,048,502 does not make the check slow');
+  ok(R.issues.some((i) => i.cell === 'B1048502' && /Stray cell far below/.test(i.msg)), 'the far-away stray cell is reported');
+  ok(R.employees.length === 7, 'the people above it are still all checked');
+}
+
 // ---------- holiday forms ----------
 {
   const HF = require(path.join(__dirname, '..', 'forms.js'));
