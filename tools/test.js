@@ -86,5 +86,17 @@ ok(th('Summary!AI7', /Difference shows/), 'Summary difference formula');
   ok(pl.issues.some((i) => i.sev === 'review' && /Paternity leave \(PL\) on 2 day/.test(i.msg)), 'PL flagged for HR review');
   ok(pl.employees.some((e) => e.plDays === 2), 'PL days counted for the payroll report');
 }
+// Same site twice: fine with a different job title or rate, a duplicate if both match
+{
+  const wb = read('demo-timesheet-clean-4Apr-1May.xlsx');
+  const okRun = PC.runChecks(XLSX, wb, {}, meta('demo-timesheet-clean-4Apr-1May.xlsx'));
+  ok(!okRun.issues.some((i) => /Same person twice/.test(i.msg)), 'same site, different job title and rate is fine');
+  wb.Sheets.Client.F15 = { t: 's', v: 'Working  supervisor' };
+  const rateOnly = PC.runChecks(XLSX, wb, {}, meta('demo-timesheet-clean-4Apr-1May.xlsx'));
+  ok(!rateOnly.issues.some((i) => /Same person twice/.test(i.msg)), 'same site and job title, different rate is fine');
+  wb.Sheets.Client.O15 = { t: 'n', v: 15.8 };
+  const dup = PC.runChecks(XLSX, wb, {}, meta('demo-timesheet-clean-4Apr-1May.xlsx'));
+  ok(dup.issues.some((i) => i.sev === 'error' && i.cell === 'F15' && /Same person twice on Riverside .*rows 14 and 15/.test(i.msg)), 'same site, job title and rate flagged as a duplicate');
+}
 console.log(failed ? `\n${failed} check(s) failed` : '\nAll checks passed');
 process.exit(failed ? 1 : 0);

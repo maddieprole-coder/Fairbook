@@ -427,6 +427,7 @@
       var emp = { r: r, empNo: empNo, name: name, who: who, site: siteOf(er), costCentre: costCol >= 0 ? txt(cellAt(r, costCol)).trim() : '', rate: 0, hours: 0, holHours: 0, pay: 0, holPay: 0, memo: 0, red: 0, gross: 0, monthly: {}, dayLog: [], hDays: 0, sDays: 0, hDates: [] };
       emp.first = firstCol >= 0 ? txt(cellAt(r, firstCol)).replace(/\s+/g, ' ').trim() : '';
       emp.surname = surCol >= 0 ? txt(cellAt(r, surCol)).replace(/\s+/g, ' ').trim() : '';
+      emp.role = roleCol >= 0 ? txt(cellAt(r, roleCol)).replace(/\s+/g, ' ').trim() : '';
       var dates = datesFor(er);
 
       // identity
@@ -621,6 +622,16 @@
         else if (names.some(function (n) { return n !== names[0]; })) add('error', 'input', clientName, e.r, surCol >= 0 ? surCol : (nameCol >= 0 ? nameCol : empCol), e.who, 'Name spelled differently for the same employee number: "' + list[0].name + '" (row ' + (list[0].r + 1) + ') vs "' + e.name + '"', 'Use the exact spelling held in the payroll system on both rows.');
       });
       if (!same) return;
+      // on the same site a repeat needs a different job title or pay rate, otherwise it looks like a duplicate row
+      var seenSite = {};
+      list.forEach(function (e) {
+        var key = e.site + '|' + String(e.role || '').toLowerCase().replace(/[^a-z0-9]/g, '') + '|' + pennies(e.rate);
+        var first = seenSite[key];
+        if (!first) { seenSite[key] = e; return; }
+        add('error', 'input', clientName, e.r, roleCol >= 0 ? roleCol : empCol, e.who,
+          'Same person twice on ' + e.site + ' with the same job title' + (e.role ? ' "' + e.role + '"' : '') + ' and rate ' + money(e.rate) + ' (rows ' + (first.r + 1) + ' and ' + (e.r + 1) + ')',
+          'A repeat on the same site is fine only with a different job title or pay rate. If this is a second role, give it its own job title; if not, remove the duplicate row so they are not paid twice.');
+      });
       var byDay = {};
       list.forEach(function (e) {
         e.dayLog.forEach(function (d) {
