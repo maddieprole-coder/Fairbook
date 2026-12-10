@@ -33,19 +33,46 @@
     // isEvalSupported:false closes the known font-eval hole in this PDF.js version
     return pdfjs.getDocument({ data: bytes, isEvalSupported: false, disableFontFace: true, useSystemFonts: false }).promise.then(function (doc) {
       var pages = [];
-      for (var i = 1; i <= doc.numPages; i++) pages.push(doc.getPage(i).then(function (pg) { return pg.getTextContent(); }));
+      // the page text, plus text typed on with a PDF editor ("Fill & Sign" notes, form fields), which is stored apart from the page
+      for (var i = 1; i <= doc.numPages; i++) pages.push(doc.getPage(i).then(function (pg) {
+        return Promise.all([pg.getTextContent(), pg.getAnnotations().catch(function () { return []; })]);
+      }));
       return Promise.all(pages).then(function (contents) {
-        return { doc: doc, pages: contents.map(function (tc) {
+        return { doc: doc, pages: contents.map(function (pair) {
+          var tc = pair[0], annots = pair[1];
           // rebuild lines from text positions
           var lines = [], cur = null;
           tc.items.forEach(function (it) {
             if (!('str' in it)) return;
+            // empty end-of-line markers only end the previous line
+            if (!it.str) { if (it.hasEOL) cur = null; return; }
             var y = Math.round(it.transform[5]);
             if (!cur || Math.abs(cur.y - y) > 2) { cur = { y: y, parts: [] }; lines.push(cur); }
             cur.parts.push({ x: it.transform[4], s: it.str });
             if (it.hasEOL) cur = null;
           });
-          return lines.map(function (l) { return l.parts.sort(function (a, b) { return a.x - b.x; }).map(function (p) { return p.s; }).join(' ').replace(/\s+/g, ' ').trim(); }).filter(Boolean).join('\n');
+          annots.forEach(function (a) {
+            var t = a.textContent ? [].concat(a.textContent).join(' ') : (typeof a.fieldValue === 'string' ? a.fieldValue : a.contentsObj && a.subtype === 'FreeText' ? a.contentsObj.str : '');
+            if (!t || !String(t).trim() || !a.rect) return;
+            var lo = Math.min(a.rect[1], a.rect[3]), hi = Math.max(a.rect[1], a.rect[3]), mid = (lo + hi) / 2;
+            // the line it sits on: a label at the same height, or its own line
+            var best = null;
+            // a label to the left of it, at about the same height (the box can sit a little lower in its cell than the label)
+            lines.forEach(function (l) {
+              var d = Math.abs(l.y - mid), left = l.parts.some(function (p) { return !p.field && p.x < Math.min(a.rect[0], a.rect[2]); });
+              if (left && d <= 14 && (!best || d < Math.abs(best.y - mid))) best = l;
+            });
+            if (!best) lines.forEach(function (l) { var d = Math.abs(l.y - mid); if (l.y >= lo - 3 && l.y <= hi + 3 && (!best || d < Math.abs(best.y - mid))) best = l; });
+            if (!best) { best = { y: Math.round(mid), parts: [] }; lines.push(best); }
+            best.parts.push({ x: Math.min(a.rect[0], a.rect[2]), s: String(t).trim(), field: true });
+          });
+          lines.sort(function (a, b) { return b.y - a.y; });
+          return lines.map(function (l) {
+            var ps = l.parts.filter(function (p) { return String(p.s).trim(); }).sort(function (a, b) { return a.x - b.x; }), out = '';
+            // typed-on values are separate cells, so keep them apart with " | "
+            ps.forEach(function (p, k) { out += (k ? ((p.field || ps[k - 1].field) ? ' | ' : ' ') : '') + p.s; });
+            return out.replace(/\s+/g, ' ').trim();
+          }).filter(Boolean).join('\n');
         }) };
       });
     });
@@ -127,7 +154,7 @@
     lines.forEach(function (line, li) {
       var sm = line.match(/\b(?:site|location|building|client|contract|workplace|place of work)\s*(?:name)?\s*[:\-–]\s*(.+)$/i) ||
         line.match(/^(?:site|location|building|workplace|place of work)(?:\s*name)?\s*\|?\s+(.+)$/i);
-      if (sm && !site) site = sm[1].replace(/\s*\|.*$/, '').trim();
+      if (sm && !site) { var sv = sm[1].replace(/^[\s|:\-–]+/, '').replace(/\s*\|.*$/, '').trim(); if (/[a-z]{2}/i.test(sv)) site = sv; }
       var dm = line.match(/(?:total|number of|no\.? of)\s+(?:working\s+)?days?(?:\s+(?:requested|taken|of holiday|holiday))?\s*\|?\s*[:\-]?\s*(\d+(?:\.\d+)?)/i) ||
         line.match(/(\d+(?:\.\d+)?)\s*(?:working\s*)?days?\s+(?:requested|taken|holiday|in total)/i);
       if (dm && daysCount == null) daysCount = +dm[1];
@@ -290,13 +317,9 @@
               return P.PDFDocument.load(f.bytes, { ignoreEncryption: true }).then(function (src) {
                 var idx = src.getPageIndices();
                 if (f.page != null) idx = [f.page];
-                // first page: drawn smaller and lower on a fresh page so the stamp never covers anything on the form
-                return doc.embedPdf(src, [idx[0]]).then(function (emb) {
-                  var sz = src.getPage(idx[0]).getSize(), k = 0.96;
-                  var pg = doc.addPage([sz.width, sz.height]);
-                  pg.drawPage(emb[0], { x: sz.width * (1 - k) / 2, y: 0, xScale: k, yScale: k });
-                  stamp(P, pg, font, bold, f.stamp);
-                  return idx.length > 1 ? doc.copyPages(src, idx.slice(1)).then(function (rest) { rest.forEach(function (r) { doc.addPage(r); }); }) : null;
+                // pages are copied whole, so text typed on with a PDF editor stays; the small stamp sits in the top margin
+                return doc.copyPages(src, idx).then(function (pgs) {
+                  pgs.forEach(function (pg, n) { doc.addPage(pg); if (!n) stamp(P, pg, font, bold, f.stamp); });
                 });
               });
             }
