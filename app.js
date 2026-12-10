@@ -23,7 +23,23 @@
   function saveHist(h) { store.setItem(HIST_KEY, JSON.stringify(h)); updateHistCount(); }
   function updateHistCount() { $('#histCount').textContent = loadHist().length; }
 
-  var state = { files: [], active: null, cfg: loadCfg(), sessionPassword: null };
+  // Two pages share this app: the site-by-site checker (#check, the default) and the payroll report (#report).
+  // Each page keeps its own files.
+  var state = { files: [], activeBy: {}, page: pageFromHash(), cfg: loadCfg(), sessionPassword: null };
+  function pageFromHash() { return /^#report/i.test(location.hash) ? 'report' : 'check'; }
+  function pageFiles() { return state.files.filter(function (f) { return f.page === state.page; }); }
+  Object.defineProperty(state, 'active', { get: function () { return state.activeBy[state.page] || null; }, set: function (v) { state.activeBy[state.page] = v; } });
+  function applyPage() {
+    var rep = state.page === 'report';
+    document.body.classList.toggle('page-report', rep);
+    $$('[data-page]').forEach(function (a) { var on = a.dataset.page === state.page; a.classList.toggle('on', on); if (on) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
+    $('#dropTitle').textContent = rep ? 'Drop the summary sheet here' : "Drop this month's payroll workbook here";
+    $('.brand-sub').textContent = rep ? 'Payroll report: expected pay per person to compare with the payroll software' : 'Pre-payroll checks for the Client & Summary tabs';
+    $('#checkIntro').hidden = rep; $('#reportIntro').hidden = !rep;
+    document.title = rep ? 'Payroll report \u00b7 Payroll Check' : 'Payroll Check';
+    render();
+  }
+  window.addEventListener('hashchange', function () { state.page = pageFromHash(); applyPage(); });
   var seq = 0;
 
   // ---------- intro ----------
@@ -72,7 +88,7 @@
 
   var pwQueue = Promise.resolve();
   function addBuffer(name, buf, modified) {
-    var entry = { id: 'f' + (++seq), name: name, modified: modified, status: 'loading', ui: { tab: 'issues', sev: 'all', cat: 'all', q: '', sheet: null } };
+    var entry = { id: 'f' + (++seq), page: state.page, name: name, modified: modified, status: 'loading', ui: { tab: 'issues', sev: 'all', cat: 'all', q: '', sheet: null } };
     state.files.push(entry);
     state.active = entry.id;
     render();
@@ -146,18 +162,19 @@
 
   function removeFile(id) {
     state.files = state.files.filter(function (f) { return f.id !== id; });
-    if (state.active === id) state.active = state.files.length ? state.files[state.files.length - 1].id : null;
+    var left = pageFiles();
+    if (state.active === id) state.active = left.length ? left[left.length - 1].id : null;
     render();
   }
 
   // ---------- render ----------
   function render() {
-    var any = state.files.length > 0;
+    var files = pageFiles(), any = files.length > 0;
     $('#empty').hidden = any;
     drop.classList.toggle('compact', any);
     var tabs = $('#fileTabs');
     tabs.hidden = !any;
-    tabs.innerHTML = state.files.map(function (f) {
+    tabs.innerHTML = files.map(function (f) {
       var cls = f.status === 'loading' ? 'busy' : f.status === 'error' ? 'fail' : (f.result && f.result.pass ? 'pass' : 'fail');
       return '<div class="filetab' + (f.id === state.active ? ' on' : '') + '" data-id="' + f.id + '" role="tab" tabindex="0"><span class="dot ' + cls + '"></span><span class="nm" title="' + esc(f.name) + '">' + esc(f.name) + '</span><button class="x" data-close="' + f.id + '" aria-label="Close ' + esc(f.name) + '">&times;</button></div>';
     }).join('');
@@ -168,12 +185,22 @@
       });
       t.addEventListener('keydown', function (e) { if (e.key === 'Enter') { state.active = t.dataset.id; render(); } });
     });
-    var f = state.files.filter(function (x) { return x.id === state.active; })[0];
+    var f = files.filter(function (x) { return x.id === state.active; })[0];
     var out = $('#results');
     if (!f) { out.innerHTML = ''; return; }
     if (f.status === 'loading') { out.innerHTML = '<div class="card loading"><div class="spinner"></div>' + (f.encrypted ? 'Waiting for the password…' : 'Checking ' + esc(f.name) + '…') + '</div>'; return; }
     if (f.status === 'error') { out.innerHTML = '<div class="hero fail"><div class="light"><i class="r"></i><i class="a"></i><i class="g"></i></div><div><div class="verdict">COULD NOT CHECK</div><div class="hero-sub">' + esc(f.error) + '</div></div><div></div></div>'; return; }
-    renderResult(f, out);
+    if (f.page === 'report') renderReport(f, out); else renderResult(f, out);
+  }
+
+  // The payroll report page: a short status line about the sheet, then the report itself.
+  function renderReport(f, out) {
+    applyForms(f);
+    var R = f.result;
+    out.innerHTML = '<div class="card report-status ' + (R.pass ? 'ok' : 'bad') + '"><span class="dot ' + (R.pass ? 'pass' : 'fail') + '"></span><div>' +
+      (R.pass ? '<b>The sheet passes every check.</b>' : '<b>' + R.errorCount + ' error' + (R.errorCount > 1 ? 's' : '') + ' on this sheet</b>: those people are shaded red below. Drop the same file on the <a href="#check">Site checker</a> to see and fix them.') +
+      '</div></div><div class="card"><div class="panel" data-p="payroll"></div></div>';
+    panelPayroll(f, $('.panel', out), out);
   }
 
   function renderResult(f, out) {
@@ -212,9 +239,9 @@
       }).join('') + '</div>' +
       '<div class="card">' +
         '<div class="tabs" role="tablist">' +
-          tabBtn('issues', 'Issues', R.issues.length, R.errorCount ? 'red' : '') + tabBtn('holiday', 'Holiday dates', R.holidays.length) + tabBtn('payroll', 'Payroll report') + tabBtn('sheet', 'Sheet view') + tabBtn('sites', 'Totals by site') + tabBtn('layout', 'Detected layout') + tabBtn('signoff', 'Sign-off') +
+          tabBtn('issues', 'Issues', R.issues.length, R.errorCount ? 'red' : '') + tabBtn('holiday', 'Holiday dates', R.holidays.length) + tabBtn('sheet', 'Sheet view') + tabBtn('sites', 'Totals by site') + tabBtn('layout', 'Detected layout') + tabBtn('signoff', 'Sign-off') +
         '</div>' +
-        '<div class="panel" data-p="issues"></div><div class="panel" data-p="holiday"></div><div class="panel" data-p="payroll"></div><div class="panel" data-p="sheet"></div><div class="panel" data-p="sites"></div><div class="panel" data-p="layout"></div><div class="panel" data-p="signoff"></div>' +
+        '<div class="panel" data-p="issues"></div><div class="panel" data-p="holiday"></div><div class="panel" data-p="sheet"></div><div class="panel" data-p="sites"></div><div class="panel" data-p="layout"></div><div class="panel" data-p="signoff"></div>' +
       '</div>';
 
     $$('.tab', out).forEach(function (t) { t.addEventListener('click', function () { f.ui.tab = t.dataset.t; showTab(f, out); }); });
@@ -315,8 +342,9 @@
   function n2(v) { return (Math.round((v || 0) * 100) / 100).toFixed(2); }
   function panelPayroll(f, p, out) {
     var pk = function (x) { var d = x.result.dateRange; return d ? new Date(d.from).toISOString().slice(0, 10) + '_' + new Date(d.to).toISOString().slice(0, 10) : ''; };
-    var done = state.files.filter(function (x) { return x.status === 'done' && x.result && pk(x) === pk(f); });
-    var otherPeriods = state.files.filter(function (x) { return x.status === 'done' && x.result && pk(x) !== pk(f); }).length;
+    var mine = state.files.filter(function (x) { return x.page === f.page; });
+    var done = mine.filter(function (x) { return x.status === 'done' && x.result && pk(x) === pk(f); });
+    var otherPeriods = mine.filter(function (x) { return x.status === 'done' && x.result && pk(x) !== pk(f); }).length;
     var all = done.length > 1 && f.ui.prAll !== false;
     var files = all ? done : [f];
     var R = f.result, list = payrollRows(f, files);
@@ -332,11 +360,11 @@
     p.innerHTML =
       '<div class="pr-tools no-print"><p class="muted" style="margin:0 0 12px">What each person should be paid this period from the timesheet, one line per person (all their sites added together), named and ordered like the payroll report. ' +
         '<b>Pay due</b> should match the report\'s <b>Pre-Tax Payment</b>. SSP and maternity pay are worked out by payroll, so people with SSP or ML days should have a figure in the report\'s SSP or Parental Payments column instead.</p>' +
-        (otherPeriods ? '<p class="muted small" style="margin:0 0 10px">' + otherPeriods + ' other workbook(s) loaded are for a different period, so they are not added in.</p>' : '') + (done.length > 1 ? '<div class="filters"><button type="button" class="chip' + (all ? ' on' : '') + '" data-pall="1">All ' + done.length + ' workbooks combined</button><button type="button" class="chip' + (!all ? ' on' : '') + '" data-pall="0">This workbook only</button></div>' : '<p class="muted small" style="margin:0 0 10px">Tip: people who work for several clients are paid once across all of them. Drop in every workbook for the period and this report adds them together.</p>') +
+        (otherPeriods ? '<p class="muted small" style="margin:0 0 10px">' + otherPeriods + ' other workbook(s) loaded are for a different period, so they are not added in.</p>' : '') + (done.length > 1 ? '<div class="filters"><button type="button" class="chip' + (all ? ' on' : '') + '" data-pall="1">All ' + done.length + ' workbooks combined</button><button type="button" class="chip' + (!all ? ' on' : '') + '" data-pall="0">This workbook only</button></div>' : '') +
         '<div class="filters"><span class="sev ' + (ticked === list.length && list.length ? 'ok' : 'review') + '">' + ticked + ' of ' + list.length + ' ticked</span>' +
         '<label class="muted small">Order <select class="search" style="width:auto" data-act="prsort">' + [['emp', 'Employee number'], ['name', 'Surname'], ['sheet', 'Sheet order']].map(function (o) { return '<option value="' + o[0] + '"' + ((f.ui.prSort || 'emp') === o[0] ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select></label>' +
         '<span class="grow"></span><button class="btn" type="button" data-act="prxlsx">Download (Excel)</button><button class="btn primary" type="button" data-act="prprint">Print payroll report</button></div></div>' +
-      '<div class="pr-doc"><div class="pr-head"><div><b>Expected pay from timesheet</b> &middot; compare with the payroll report</div><div class="muted small">' + esc(fileTxt) + (range ? ' &middot; ' + esc(range) : '') + (sites ? ' &middot; ' + esc(sites) : '') + ' &middot; printed ' + esc(fmtDateTime(Date.now())) + (errTotal ? ' &middot; <b class="bad-ink">' + errTotal + ' error(s) still to fix on the Issues tab' + (all ? 's' : '') + '</b>' : '') + '</div></div>' +
+      '<div class="pr-doc"><div class="pr-head"><div><b>Expected pay from timesheet</b> &middot; compare with the payroll report</div><div class="muted small">' + esc(fileTxt) + (range ? ' &middot; ' + esc(range) : '') + (sites ? ' &middot; ' + esc(sites) : '') + ' &middot; printed ' + esc(fmtDateTime(Date.now())) + (errTotal ? ' &middot; <b class="bad-ink">' + errTotal + ' error(s) still to fix on the sheet</b>' : '') + '</div></div>' +
       '<div class="table-wrap"><table class="tbl pr"><thead><tr><th class="no-print">Matches</th><th>Employee Name</th><th>Emp No</th><th class="num">Basic Hrs</th><th class="num">Basic Pay</th><th class="num">Hol Hrs</th><th class="num">Hol Pay</th><th class="num">Memo</th><th class="num">Redund.</th><th class="num due">Pay due<br><span class="small">= Pre-Tax Payment</span></th><th class="num">SSP days</th><th class="num">ML days</th><th>Notes</th><th class="print-only">&#10003;</th></tr></thead><tbody>' +
       list.map(function (x) {
         var key = x.empNo || x.full, on = !!fm.pr[key];
@@ -703,4 +731,5 @@
   });
 
   updateHistCount();
+  applyPage();
 })();

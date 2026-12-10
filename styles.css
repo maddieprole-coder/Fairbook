@@ -262,5 +262,25 @@ table.grid { border-collapse: separate; border-spacing: 0; font-size: 12px; font
   body.print-payroll .tbl.pr td, body.print-payroll .tbl.pr th { padding: 3px 5px; }
   body.print-payroll .tbl.pr tr { break-inside: avoid; }
   body.print-payroll .tbl.pr thead { display: table-header-group; }
-  body:not(.print-payroll) .panel[data-p="payroll"] { display: none !important; }
+  body:not(.print-payroll):not(.page-report) .panel[data-p="payroll"] { display: none !important; }
+  body.page-report .pr-tools { display: none !important; }
+}
+
+/* page switcher */
+.pages { display: flex; gap: 4px; background: var(--surface-2); border: 1px solid var(--line); border-radius: 999px; padding: 3px; }
+.pages a { padding: 6px 14px; border-radius: 999px; color: var(--ink-2); text-decoration: none; font-weight: 600; font-size: 14px; }
+.pages a:hover { color: var(--ink); }
+.pages a.on { background: var(--accent); color: var(--accent-ink); }
+.report-intro { max-width: 760px; margin: 0 auto; }
+.report-intro h2 { margin: 0 0 6px; font-size: 18px; }
+.report-intro p, .report-intro li { color: var(--ink-2); }
+.report-status { display: flex; gap: 10px; align-items: center; margin-bottom: 14px; padding: 12px 16px; }
+.report-status.bad { border-color: var(--fail-line); background: var(--fail-soft); }
+.report-status.ok { border-color: var(--pass-line); background: var(--pass-soft); }
+.report-status .dot { width: 10px; height: 10px; border-radius: 50%; flex: none; }
+.report-status .dot.pass { background: var(--pass); } .report-status .dot.fail { background: var(--fail); }
+@media (max-width: 720px) { .pages a { padding: 6px 10px; font-size: 13px; } }
+@media print {
+  .pages, .report-status { display: none !important; }
+  body.page-report .card { border: 0; padding: 0; box-shadow: none; }
 }

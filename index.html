@@ -17,6 +17,10 @@
       <div class="brand-sub">Pre-payroll checks for the Client &amp; Summary tabs</div>
     </div>
   </div>
+  <nav class="pages" aria-label="Pages">
+    <a href="#check" data-page="check">Site checker</a>
+    <a href="#report" data-page="report">Payroll report</a>
+  </nav>
   <nav class="top-actions">
     <button class="btn ghost" id="btnHistory" type="button"><svg viewBox="0 0 24 24" class="ico"><path d="M12 8v4l3 2M3.05 11a9 9 0 1 1 .5 4M3 4v5h5"/></svg>Sign-off history <span class="pill" id="histCount">0</span></button>
     <button class="btn ghost" id="btnSettings" type="button"><svg viewBox="0 0 24 24" class="ico"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></svg>Settings</button>
@@ -27,7 +31,7 @@
   <section class="drop" id="drop" tabindex="0" aria-label="Drop payroll workbooks here or press Enter to choose files">
     <div class="drop-inner">
       <div class="drop-icon" aria-hidden="true"><svg viewBox="0 0 48 48"><path d="M14 34h-3a8 8 0 0 1-1-15.9A11 11 0 0 1 31.4 15 9 9 0 0 1 37 34h-3"/><path d="M24 22v16M18 28l6-6 6 6"/></svg></div>
-      <h1>Drop this month's payroll workbook here</h1>
+      <h1 id="dropTitle">Drop this month's payroll workbook here</h1>
       <p>or <button type="button" class="linkbtn" id="btnBrowse">choose files</button> &middot; .xlsx, .xlsm, .xls &middot; several sites at once is fine</p>
       <p class="privacy"><svg viewBox="0 0 24 24" class="ico sm"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>Checked inside your browser. Files and passwords are never uploaded.</p>
       <input type="file" id="fileInput" accept=".xlsx,.xlsm,.xls,.xlsb" multiple hidden>
@@ -36,6 +40,15 @@
 
   <section id="empty" class="empty">
     <div class="empty-grid" id="checkIntro"></div>
+    <div class="report-intro" id="reportIntro" hidden>
+      <h2>Payroll report</h2>
+      <p>Drop in the summary sheet. You get one line per person, with all their sites added together, named and ordered like the payroll software's report, ready to print and tick off against it.</p>
+      <ul>
+        <li><b>Pay due</b> should match the report's <b>Pre-Tax Payment</b>.</li>
+        <li><b>SSP days</b> and <b>ML days</b> show who should have a figure in the report's SSP or Parental Payments column.</li>
+        <li>Anyone with an error on the sheet is shaded red. Use the <a href="#check">Site checker</a> to fix it.</li>
+      </ul>
+    </div>
     <p class="samples">No workbook to hand? Try a demo:
       <button type="button" class="linkbtn" data-sample="samples/demo-timesheet-clean-4Apr-1May.xlsx">clean month</button> &middot;
       <button type="button" class="linkbtn" data-sample="samples/demo-timesheet-errors-4Apr-1May.xlsx">month with errors</button>
