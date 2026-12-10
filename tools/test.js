@@ -133,6 +133,17 @@ ok(th('Summary!AI7', /Difference shows/), 'Summary difference formula');
   ok(HF.match(form('Jo Bloggs', '999999', 'Canary Wharf', '20/04/2026', '21/04/2026'), [book]) === null, 'a form for another site is not matched to this workbook');
   const byName = HF.match(HF.parse('Holiday request\nName: Priya Shah\nFrom 27/04/2026 to 28/04/2026', { periodFrom: R.dateRange.from }), [book]);
   ok(byName && byName.person && byName.person[0].name === 'Priya Shah', 'form without a site or number is matched by name');
+  // the running-log layout: one row per booking, From | To, then signature dates
+  const log = HF.parse('Employee Number: | 100688\nSite: | BQ LANDLORD AREAS\nPayroll Period | From | To | Number of Days Requested | New Balance\n' +
+    'P4 | 12-06-2026 | 22-06-2026 | 6 | 14 | | 23-05-26\nP10 | 07-12-2026 | 11-12-26 | 5 | 9 | | 23-11-26', { periodFrom: new Date(Date.UTC(2026, 10, 30)) });
+  ok(log.ranges.length === 2 && log.ranges[1].from === '2026-12-07' && log.ranges[1].to === '2026-12-11' && !log.singles.length, 'From | To rows read as ranges, signature dates on the row ignored');
+  const wk = HF.compare(log, ['2026-12-07', '2026-12-08', '2026-12-09', '2026-12-10', '2026-12-11'], '2026-11-30', '2026-12-27', [1, 2, 3, 4, 5]);
+  ok(wk.ok, 'only this period\'s row is compared (the P4 row is ignored)');
+  const wkend = HF.parse('From | To\n12-12-26 | 19-12-26', {});
+  ok(HF.compare(wkend, ['2026-12-12', '2026-12-13', '2026-12-19'], '2026-11-30', '2026-12-27', [0, 6]).ok, 'a weekend worker: weekdays inside the range are not expected as H');
+  ok(!HF.compare(wkend, ['2026-12-12', '2026-12-19'], '2026-11-30', '2026-12-27', [0, 6]).ok, 'a missing working day inside the range is found');
+  ok(HF.isScan('  \n ') && !HF.isScan('Annual Leave Form Employee Name: A Person'), 'scanned pages (no text) are spotted');
+  ok(HF.separateForms(['Employee Number: 100688 ...', 'Employee Number: 100712 ...']) && !HF.separateForms(['Employee Number: 100688', 'page two notes']), 'a PDF with one form per page is split');
   const PDFLib = require(path.join(__dirname, '..', 'vendor', 'pdf-lib.min.js'));
   Promise.resolve(HF.buildSitePdf(PDFLib, { site: 'North Wing', period: '4 Apr 2026 - 1 May 2026', checkedBy: 'MP', printedAt: '10 Dec 2026',
     people: [{ name: 'Tom Okafor', empNo: '200102', dates: 'Mon 20 - Fri 24 Apr', status: 'Checked 10 Dec 2026' }],

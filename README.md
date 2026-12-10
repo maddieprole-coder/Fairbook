@@ -21,7 +21,9 @@ Drop holiday forms (PDF or Word .docx, as many as you like) on the Site checker 
 
 - **Matches**: the person is ticked as received automatically.
 - **Dates differ** or **form but no H on the sheet**: red error, so the holiday is fixed before payroll.
-- **Scans, photos or unclear forms**: choose the person from a list, then tick by hand.
+- **Scanned forms** (a PDF of pictures, one or many pages): every page is its own form. The typed name, employee number and site are read on your computer (website only), so the person is found by itself, including the right row for weekend or night work. Handwritten dates cannot be read reliably, so the dates table is shown next to the H days on the sheet: click **Dates match: tick and sign**, **Dates differ** or **Nothing in this period**.
+- **Typed running-log forms** (one row per booking with From | To): only the rows in this period are compared, signature dates are ignored, and only the weekdays the person works count.
+- **Photos, or scans in the one-file copy**: choose the person from a list, then confirm the dates the same way.
 - Forms for sites in other workbooks wait until that workbook is dropped in.
 
 Enter your initials in **Checked by**, then click **Print signed forms · <site>**. You get one PDF per site: a cover sheet listing everyone on holiday, then every checked form with a light pink **CHECKED** stamp at the top left (date checked, initials, the matching H dates and the period). Forms stay in your browser only and are forgotten when the page closes; the ticks are remembered.

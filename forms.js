@@ -25,13 +25,17 @@
     return Promise.reject(new Error('Not a PDF or Word file.'));
   }
   function pdfText(bytes, pdfjs) {
+    return pdfPages(bytes, pdfjs).then(function (r) { return r.pages.join('\n'); });
+  }
+  // { doc, pages: [text of each page] }
+  function pdfPages(bytes, pdfjs) {
     if (!pdfjs) return Promise.reject(new Error('The PDF reader did not load.'));
     // isEvalSupported:false closes the known font-eval hole in this PDF.js version
     return pdfjs.getDocument({ data: bytes, isEvalSupported: false, disableFontFace: true, useSystemFonts: false }).promise.then(function (doc) {
       var pages = [];
       for (var i = 1; i <= doc.numPages; i++) pages.push(doc.getPage(i).then(function (pg) { return pg.getTextContent(); }));
       return Promise.all(pages).then(function (contents) {
-        return contents.map(function (tc) {
+        return { doc: doc, pages: contents.map(function (tc) {
           // rebuild lines from text positions
           var lines = [], cur = null;
           tc.items.forEach(function (it) {
@@ -42,7 +46,7 @@
             if (it.hasEOL) cur = null;
           });
           return lines.map(function (l) { return l.parts.sort(function (a, b) { return a.x - b.x; }).map(function (p) { return p.s; }).join(' ').replace(/\s+/g, ' ').trim(); }).filter(Boolean).join('\n');
-        }).join('\n');
+        }) };
       });
     });
   }
@@ -57,10 +61,34 @@
       .split('\n').map(function (l) { return l.replace(/\s*\|\s*$/, '').replace(/[ \t]+/g, ' ').trim(); }).filter(Boolean).join('\n');
   }
 
+  function isScan(text) { return String(text || '').replace(/\s/g, '').length < 25; }
+  // a PDF holding several forms: every page names its own employee
+  function separateForms(pages) {
+    if (pages.length < 2) return false;
+    var nums = pages.map(function (t) { var m = String(t).match(/employee\s*(?:no|number|num|#)\.?\s*[:|]?\s*(\d{3,8})/i); return m ? m[1] : null; });
+    return nums.every(Boolean);
+  }
+  // draw one page on a canvas (browser only); crop = [top, bottom] as fractions of the page height
+  function renderPage(doc, index, scale, crop) {
+    return doc.getPage(index + 1).then(function (pg) {
+      var vp = pg.getViewport({ scale: scale });
+      var c = document.createElement('canvas'); c.width = Math.ceil(vp.width); c.height = Math.ceil(vp.height);
+      var ctx = c.getContext('2d'); ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, c.width, c.height);
+      return pg.render({ canvasContext: ctx, viewport: vp }).promise.then(function () {
+        if (!crop) return c;
+        var y0 = Math.round(c.height * crop[0]), h = Math.round(c.height * (crop[1] - crop[0]));
+        var o = document.createElement('canvas'); o.width = c.width; o.height = h;
+        o.getContext('2d').drawImage(c, 0, y0, c.width, h, 0, 0, c.width, h);
+        return o;
+      });
+    });
+  }
+
   // ---------- reading the form ----------
   // dates on these lines are not holiday dates (signatures, approvals, return-to-work day, birthdays...)
   var SKIP_LINE = /sign|approv|authori[sz]|submitted|completed|date of request|request(?:ed)? (?:on|date)|today|return|back to work|birth|d\.?o\.?b|employment|received|issued|printed/i;
-  var RANGE_SEP = /^\s*(?:-|–|—|to|until|till|through|thru|and)\s*$/i;
+  // "|" is a table cell edge: From | To columns
+  var RANGE_SEP = /^\s*(?:-|–|—|to|until|till|through|thru|and|\|)\s*$/i;
 
   function findDates(line, yearHint) {
     var out = [], m, re;
@@ -113,9 +141,12 @@
       var prev = li > 0 ? lines[li - 1] : '';
       var isFirst = /first|start|from|begin|commenc/i.test(label) || (!label.trim() && /first|start|from|begin|commenc/i.test(prev) && !findDates(prev, hint).length);
       var isLast = /last|end|finish|until|to\b/i.test(label) || (!label.trim() && /last|end|finish|until/i.test(prev) && !findDates(prev, hint).length);
+      var lineRange = false;
       for (var k = 0; k < ds.length; k++) {
         var between = k + 1 < ds.length ? line.slice(ds[k].end, ds[k + 1].i) : null;
-        if (between != null && RANGE_SEP.test(between)) { ranges.push({ from: ds[k].d, to: ds[k + 1].d }); k++; continue; }
+        if (between != null && RANGE_SEP.test(between) && !lineRange) { ranges.push({ from: ds[k].d, to: ds[k + 1].d }); k++; lineRange = true; continue; }
+        // other dates on a row that holds a From-To pair are signature dates
+        if (lineRange) continue;
         if (ds.length === 1 && isFirst && !isLast) { firstDay = ds[k].d; continue; }
         if (ds.length === 1 && isLast && !isFirst) { lastDay = ds[k].d; continue; }
         singles.push(ds[k].d);
@@ -126,6 +157,7 @@
     else if (lastDay) singles.push(lastDay);
     ranges = ranges.filter(function (r) { return r.to >= r.from && (r.to - r.from) / DAY < 60; });
     var empNos = (String(text).match(/\b\d{4,8}\b/g) || []);
+    if (opts.noDates) { singles = []; ranges = []; }
     return { text: String(text || ''), norm: ' ' + norm(text) + ' ', site: site, empNos: empNos, singles: singles.map(iso), ranges: ranges.map(function (r) { return { from: iso(r.from), to: iso(r.to) }; }), daysCount: daysCount };
   }
 
@@ -184,15 +216,18 @@
   }
 
   // compare what the form says with the H days on the sheet (both as yyyy-mm-dd lists)
-  function compare(p, hDays, from, to) {
-    var inP = function (d) { return d >= from && d <= to; };
+  // workDays: the weekdays (0 = Sunday) this person works; form days on other weekdays are ignored
+  function compare(p, hDays, from, to, workDays) {
+    var works = function (d) { return !workDays || !workDays.length || workDays.indexOf(new Date(d + 'T00:00:00Z').getUTCDay()) >= 0; };
+    var inP = function (d) { return d >= from && d <= to && works(d); };
     var explicit = p.singles.filter(inP);
     var h = hDays.slice().sort();
     var covered = {}, problems = [];
     formDays(p).forEach(function (d) { covered[d] = true; });
     var notOnForm = h.filter(function (d) { return !covered[d]; });
     var notOnSheet = explicit.filter(function (d) { return h.indexOf(d) < 0; });
-    p.ranges.forEach(function (r) { [r.from, r.to].forEach(function (d) { if (inP(d) && h.indexOf(d) < 0 && notOnSheet.indexOf(d) < 0) notOnSheet.push(d); }); });
+    // a range: every working day inside it should be H
+    p.ranges.forEach(function (r) { for (var t = Date.parse(r.from); t <= Date.parse(r.to); t += DAY) { var d = iso(new Date(t)); if (inP(d) && h.indexOf(d) < 0 && notOnSheet.indexOf(d) < 0) notOnSheet.push(d); } });
     notOnSheet.sort();
     if (notOnForm.length) problems.push({ kind: 'notOnForm', days: notOnForm });
     if (notOnSheet.length) problems.push({ kind: 'notOnSheet', days: notOnSheet });
@@ -204,6 +239,8 @@
   var PINK = { fill: [0.992, 0.894, 0.918], line: [0.89, 0.55, 0.65], ink: [0.55, 0.12, 0.28] };
   function latin(s) { return String(s == null ? '' : s).replace(/[–—]/g, '-').replace(/[‘’]/g, "'").replace(/[“”]/g, '"').replace(/✓/g, '').replace(/[^\x20-\x7E\xA0-\xFF]/g, '?'); }
   function stamp(P, page, font, bold, lines) {
+    // long lines wrap inside the box
+    lines = [].concat.apply([], lines.map(function (t) { return wrap(t, font, 8.5, 190); }));
     var rgb = P.rgb, size = page.getSize(), w = 210, lh = 11, h = 24 + lines.length * lh;
     var x = 18, y = size.height - 18 - h;
     page.drawRectangle({ x: x, y: y, width: w, height: h, color: rgb.apply(null, PINK.fill), borderColor: rgb.apply(null, PINK.line), borderWidth: 1.2, opacity: 0.95 });
@@ -211,7 +248,7 @@
     page.drawLine({ start: { x: x + 10, y: y + h - 15 }, end: { x: x + 14, y: y + h - 19 }, thickness: 2, color: rgb.apply(null, PINK.ink) });
     page.drawLine({ start: { x: x + 14, y: y + h - 19 }, end: { x: x + 22, y: y + h - 9 }, thickness: 2, color: rgb.apply(null, PINK.ink) });
     page.drawText('CHECKED', { x: x + 28, y: y + h - 18, size: 12, font: bold, color: rgb.apply(null, PINK.ink) });
-    lines.forEach(function (t, i) { page.drawText(latin(t).slice(0, 48), { x: x + 10, y: y + h - 32 - i * lh, size: 8.5, font: font, color: rgb.apply(null, PINK.ink) }); });
+    lines.forEach(function (t, i) { page.drawText(t, { x: x + 10, y: y + h - 32 - i * lh, size: 8.5, font: font, color: rgb.apply(null, PINK.ink) }); });
   }
   function wrap(text, font, size, width) {
     var out = [];
@@ -253,9 +290,10 @@
             if (f.kind === 'pdf') {
               return P.PDFDocument.load(f.bytes, { ignoreEncryption: true }).then(function (src) {
                 var idx = src.getPageIndices();
+                if (f.page != null) idx = [f.page];
                 // first page: drawn smaller and lower on a fresh page so the stamp never covers anything on the form
-                return doc.embedPdf(src, [0]).then(function (emb) {
-                  var sz = src.getPage(0).getSize(), k = 0.86;
+                return doc.embedPdf(src, [idx[0]]).then(function (emb) {
+                  var sz = src.getPage(idx[0]).getSize(), k = 0.86;
                   var pg = doc.addPage([sz.width, sz.height]);
                   pg.drawPage(emb[0], { x: sz.width * (1 - k) / 2, y: 0, xScale: k, yScale: k });
                   stamp(P, pg, font, bold, f.stamp);
@@ -287,7 +325,7 @@
     });
   }
 
-  var api = { extractText: extractText, parse: parse, formDays: formDays, match: match, compare: compare, norm: norm, buildSitePdf: buildSitePdf };
+  var api = { extractText: extractText, pdfPages: pdfPages, isScan: isScan, separateForms: separateForms, renderPage: renderPage, parse: parse, formDays: formDays, match: match, compare: compare, norm: norm, buildSitePdf: buildSitePdf };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.HolidayForms = api;
 })(typeof self !== 'undefined' ? self : this);
