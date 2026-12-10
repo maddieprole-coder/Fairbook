@@ -1018,6 +1018,20 @@ var o=[];var l=Array.isArray(e);for(f=n.s.c;f<=n.e.c;++f)s[f]=ya(f);for(var c=n.
     // ---------- per employee ----------
     var siteMap = {}, empByNo = {};
     function nk(s) { return String(s || '').toLowerCase().replace(/\s+/g, ''); }
+    // same name apart from spacing, case or a small typo (e.g. "Martinez" / "Aprtinez")
+    function similarName(x, y) {
+      x = nk(x).replace(/[^a-z]/g, ''); y = nk(y).replace(/[^a-z]/g, '');
+      if (x === y) return true;
+      if (!x || !y) return false;
+      var prev = [], cur, i, j;
+      for (j = 0; j <= y.length; j++) prev[j] = j;
+      for (i = 1; i <= x.length; i++) {
+        cur = [i];
+        for (j = 1; j <= y.length; j++) cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (x[i - 1] === y[j - 1] ? 0 : 1));
+        prev = cur;
+      }
+      return prev[y.length] <= Math.max(2, Math.round(Math.max(x.length, y.length) * 0.2));
+    }
     empRows.forEach(function (er) {
       var r = er.r, empNo = er.empNo, name = er.name;
       var who = name ? (empNo ? name + ' (' + empNo + ')' : name) : (empNo || 'Row ' + (r + 1));
@@ -1212,13 +1226,17 @@ var o=[];var l=Array.isArray(e);for(f=n.s.c;f<=n.e.c;++f)s[f]=ya(f);for(var c=n.
     var maxDay = Number(cfg.maxDailyHours) || 24;
     Object.keys(empByNo).forEach(function (no) {
       var list = empByNo[no]; if (list.length < 2) return;
-      var names = list.map(function (e) { return e.name; });
-      var same = names.every(function (n) { return nk(n) === nk(names[0]); });
+      // each row is compared with the first row for this number on its own: an exact match is fine, a close
+      // match is a misspelling of the same person, anything else is a different person on the same number
+      var base = list[0], people = [base];
       list.slice(1).forEach(function (e) {
-        if (!same) add('error', 'input', clientName, e.r, empCol, e.who, 'Employee number ' + no + ' is also used on row ' + (list[0].r + 1) + ' for "' + list[0].name + '"', 'Each person needs their own number, or the wrong person gets paid.');
-        else if (names.some(function (n) { return n !== names[0]; })) add('error', 'input', clientName, e.r, surCol >= 0 ? surCol : (nameCol >= 0 ? nameCol : empCol), e.who, 'Name spelled differently for the same employee number: "' + list[0].name + '" (row ' + (list[0].r + 1) + ') vs "' + e.name + '"', 'Use the exact spelling held in the payroll system on both rows.');
+        if (e.name === base.name) { people.push(e); return; }
+        if (similarName(e.name, base.name)) {
+          people.push(e);
+          add('error', 'input', clientName, e.r, surCol >= 0 ? surCol : (nameCol >= 0 ? nameCol : empCol), e.who, 'Name spelled differently for the same employee number: "' + base.name + '" (row ' + (base.r + 1) + ') vs "' + e.name + '"', 'Use the exact spelling held in the payroll system on every row.');
+        } else add('error', 'input', clientName, e.r, empCol, e.who, 'Employee number ' + no + ' is also used on row ' + (base.r + 1) + ' for "' + base.name + '"', 'Each person needs their own number, or the wrong person gets paid.');
       });
-      if (!same) return;
+      list = people; if (list.length < 2) return;
       // on the same site a repeat needs a different job title or pay rate, otherwise it looks like a duplicate row
       var seenSite = {};
       list.forEach(function (e) {

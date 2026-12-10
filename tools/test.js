@@ -98,5 +98,20 @@ ok(th('Summary!AI7', /Difference shows/), 'Summary difference formula');
   const dup = PC.runChecks(XLSX, wb, {}, meta('demo-timesheet-clean-4Apr-1May.xlsx'));
   ok(dup.issues.some((i) => i.sev === 'error' && i.cell === 'F15' && /Same person twice on Riverside .*rows 14 and 15/.test(i.msg)), 'same site, job title and rate flagged as a duplicate');
 }
+// Same number on 3 rows: an exact match is fine, a small typo is a misspelling (not a different person)
+{
+  const wb = read('demo-timesheet-clean-4Apr-1May.xlsx');
+  const ws = wb.Sheets.Client;
+  // copy row 15 into row 16's identity so 200201 appears on rows 14, 15 and 16
+  ws.B16 = { t: 'n', v: 200201 }; ws.C16 = { t: 's', v: 'Ana' }; ws.D16 = { t: 's', v: 'De Sooza' };
+  const sp = PC.runChecks(XLSX, wb, {}, meta('demo-timesheet-clean-4Apr-1May.xlsx'));
+  const msgs = (cell) => sp.issues.filter((i) => i.cell === cell).map((i) => i.msg).join(' / ');
+  ok(!/also used|spelled/.test(msgs('B15') + msgs('D15')), 'exact name match on another row is not flagged, even when a third row is misspelled');
+  ok(/spelled differently/.test(msgs('D16')) && !/also used/.test(msgs('B16')), 'small typo reported as a misspelling, not a different person');
+  ws.C16 = { t: 's', v: 'Bob' }; ws.D16 = { t: 's', v: 'Smith' };
+  const dp = PC.runChecks(XLSX, wb, {}, meta('demo-timesheet-clean-4Apr-1May.xlsx'));
+  ok(dp.issues.some((i) => i.cell === 'B16' && /also used on row 14/.test(i.msg)), 'a different person on the same number is still an error');
+  ok(!dp.issues.some((i) => i.cell === 'B15' && /also used/.test(i.msg)), 'the matching row is not blamed for the different person');
+}
 console.log(failed ? `\n${failed} check(s) failed` : '\nAll checks passed');
 process.exit(failed ? 1 : 0);
