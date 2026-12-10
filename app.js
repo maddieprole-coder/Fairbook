@@ -286,7 +286,7 @@
     var cats = {}; PC.CATEGORIES.forEach(function (c) { cats[c.id] = c.label; });
     p.innerHTML =
       '<div class="filters">' +
-        ['all', 'error', 'review'].map(function (s) { return '<button type="button" class="chip' + (f.ui.sev === s ? ' on' : '') + '" data-sev="' + s + '">' + { all: 'All', error: 'Errors', review: 'HR review' }[s] + '</button>'; }).join('') +
+        ['all', 'error', 'review'].map(function (s) { return '<button type="button" class="chip' + (f.ui.sev === s ? ' on' : '') + '" data-sev="' + s + '">' + { all: 'All', error: 'Errors', review: 'To review' }[s] + '</button>'; }).join('') +
         (f.ui.cat !== 'all' ? '<button type="button" class="chip on" data-clearcat="1">' + esc(cats[f.ui.cat]) + ' &times;</button>' : '') +
         '<input class="search" type="search" placeholder="Search name, cell or problem…" value="' + esc(f.ui.q) + '">' +
       '</div><div class="list"></div>' +
@@ -307,14 +307,38 @@
       var box = $('.list', p);
       if (!R.issues.length) { box.innerHTML = '<div class="none"><b>Nothing to fix</b>Every check passed for this workbook.</div>'; return; }
       if (!list.length) { box.innerHTML = '<div class="none">No issues match this filter.</div>'; return; }
-      box.innerHTML = '<div class="table-wrap"><table class="tbl"><thead><tr><th></th><th>Check</th><th>Cell</th><th>Employee / row</th><th>Problem and fix</th></tr></thead><tbody>' +
-        list.map(function (i, n) {
+      // separate lists: errors, sickness/absence/leave, other reviews, and formatting tidy-up (folded)
+      var GROUPS = [
+        { id: 'fix', title: 'Must fix before payroll' },
+        { id: 'hr', title: 'Sickness, absence and leave' },
+        { id: 'review', title: 'Other things to review' },
+        { id: 'tidy', title: 'Tidy-up (formatting)', fold: true }
+      ];
+      var groupOf = function (i) {
+        if (i.sev === 'error') return 'fix';
+        if (i.cat === 'hr' && !/\brate\b/i.test(i.msg)) return 'hr';
+        if (i.cat === 'input') return 'tidy';
+        return 'review';
+      };
+      f.ui.open = f.ui.open || {};
+      box.innerHTML = '<div class="table-wrap"><table class="tbl issues-grouped"><thead><tr><th></th><th>Check</th><th>Cell</th><th>Employee / row</th><th>Problem and fix</th></tr></thead>' +
+        GROUPS.map(function (g) {
+          var items = list.filter(function (i) { return groupOf(i) === g.id; });
+          if (!items.length) return '';
+          var open = !g.fold || f.ui.open[g.id] || !!q;
+          return '<tbody><tr class="grp grp-' + g.id + '"><th colspan="5">' +
+            (g.fold ? '<button type="button" class="grp-tog" data-grp="' + g.id + '" aria-expanded="' + open + '">' + (open ? '▾ ' : '▸ ') + esc(g.title) + ' <span class="grp-n">' + items.length + '</span></button>'
+              : esc(g.title) + ' <span class="grp-n">' + items.length + '</span>') + '</th></tr>' +
+            (open ? items.map(row).join('') : '') + '</tbody>';
+        }).join('') + '</table></div>';
+      $$('.grp-tog', box).forEach(function (b) { b.addEventListener('click', function () { f.ui.open[b.dataset.grp] = !f.ui.open[b.dataset.grp]; drawList(); }); });
+      function row(i) {
           return '<tr class="' + (i.r != null ? 'click' : '') + '" data-n="' + R.issues.indexOf(i) + '"><td><span class="sev ' + i.sev + '">' + (i.sev === 'error' ? 'Error' : 'Review') + '</span></td>' +
             '<td>' + esc(cats[i.cat] || i.cat) + '</td>' +
             '<td>' + (i.cell ? '<span class="cellref">' + esc((i.sheet ? i.sheet + '!' : '') + i.cell) + '</span>' : '') + '</td>' +
             '<td>' + esc(i.who) + '</td>' +
             '<td><div>' + esc(i.msg) + '</div>' + (i.detail ? '<div class="fix">' + esc(i.detail) + '</div>' : '') + '</td></tr>';
-        }).join('') + '</tbody></table></div>';
+      }
       $$('tr.click', box).forEach(function (tr) {
         tr.addEventListener('click', function () {
           var i = R.issues[+tr.dataset.n];

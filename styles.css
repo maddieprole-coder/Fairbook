@@ -304,3 +304,10 @@ table.grid { border-collapse: separate; border-spacing: 0; font-size: 12px; font
 .formscard .fc-eye p { margin: 0 0 8px; }
 .formscard .fc-h { font-size: 15px; }
 .formscard .fc-btns { display: flex; gap: 8px; flex-wrap: wrap; }
+
+/* grouped issues list */
+.issues-grouped tr.grp th { background: var(--panel2, #f4f5f8); text-align: left; font-size: 13px; padding: 10px 12px; border-top: 2px solid var(--line, #e3e5ea); }
+.issues-grouped tr.grp-fix th { color: #b42318; }
+.issues-grouped tr.grp-hr th { color: #8a5a00; }
+.issues-grouped .grp-n { display: inline-block; min-width: 20px; padding: 0 6px; margin-left: 6px; border-radius: 10px; background: rgba(0,0,0,.07); font-size: 12px; text-align: center; color: inherit; }
+.issues-grouped .grp-tog { background: none; border: 0; padding: 0; font: inherit; color: inherit; cursor: pointer; }
