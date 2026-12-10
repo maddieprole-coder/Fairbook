@@ -68,5 +68,14 @@ ok(th('Summary!AI7', /Difference shows/), 'Summary difference formula');
   ok(p4.issues.filter((i) => /BF/.test(i.cell)).length === 1, 'no knock-on noise from the stray column');
   ok(p4h('Summary!E9', /Total row does not add up/), 'typed figure on the Summary total row');
 }
-console.log(failed ? `\n${failed} check(s) failed` : '\nAll checks passed');
+// Same person on several rows (several sites or roles) is normal; booking more than a day's hours on one date is not
+{
+  const wb = read('demo-timesheet-clean-4Apr-1May.xlsx');
+  const ms = PC.runChecks(XLSX, wb, {}, meta('demo-timesheet-clean-4Apr-1May.xlsx'));
+  ok(ms.pass && !ms.issues.some((i) => /appears on rows|two roles/.test(i.msg)), 'same employee at two sites is not flagged');
+  wb.Sheets.Client.I14 = { t: 'n', v: 14 }; wb.Sheets.Client.I15 = { t: 'n', v: 12 };
+  const md = PC.runChecks(XLSX, wb, {}, meta('demo-timesheet-clean-4Apr-1May.xlsx'));
+  ok(md.issues.some((i) => /26 hours on .* across their rows/.test(i.msg)), 'more than 24 hours in one day across sites flagged');
+}
+console.log(failed ?`\n${failed} check(s) failed` : '\nAll checks passed');
 process.exit(failed ? 1 : 0);

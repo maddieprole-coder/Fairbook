@@ -423,7 +423,7 @@
     empRows.forEach(function (er) {
       var r = er.r, empNo = er.empNo, name = er.name;
       var who = name ? (empNo ? name + ' (' + empNo + ')' : name) : (empNo || 'Row ' + (r + 1));
-      var emp = { r: r, empNo: empNo, name: name, who: who, site: siteOf(er), costCentre: costCol >= 0 ? txt(cellAt(r, costCol)).trim() : '', rate: 0, hours: 0, holHours: 0, pay: 0, holPay: 0, memo: 0, red: 0, gross: 0, monthly: {}, hDays: 0, sDays: 0, hDates: [] };
+      var emp = { r: r, empNo: empNo, name: name, who: who, site: siteOf(er), costCentre: costCol >= 0 ? txt(cellAt(r, costCol)).trim() : '', rate: 0, hours: 0, holHours: 0, pay: 0, holPay: 0, memo: 0, red: 0, gross: 0, monthly: {}, dayLog: [], hDays: 0, sDays: 0, hDates: [] };
       var dates = datesFor(er);
 
       // identity
@@ -462,7 +462,7 @@
             var v = cl.v;
             if (v < 0) add('error', 'input', clientName, r, dc, who, 'Negative hours (' + v + ')', '');
             else if (v > (Number(cfg.maxDailyHours) || 24)) add('error', 'input', clientName, r, dc, who, hrs(v) + ' hours in one day', 'Check for a typo.');
-            dayHours += v; if (v > 0) worked.push(v);
+            dayHours += v; if (v > 0) { worked.push(v); emp.dayLog.push({ date: item.date, c: dc, v: v }); }
             return;
           }
           if (cl.t === 's') {
@@ -602,17 +602,33 @@
       if (emp.hDays) result.holidays.push({ who: who, empNo: empNo, name: name, site: sk, r: r, holHours: emp.holHours, dates: emp.hDates });
     });
 
-    // same employee number on more than one row
+    // same employee number on more than one row: normal when someone works at several sites or in two roles,
+    // as long as the name is the same and they are not booked for more than a day's hours on the same date
+    var maxDay = Number(cfg.maxDailyHours) || 24;
     Object.keys(empByNo).forEach(function (no) {
       var list = empByNo[no]; if (list.length < 2) return;
       var names = list.map(function (e) { return e.name; });
       var same = names.every(function (n) { return nk(n) === nk(names[0]); });
       list.slice(1).forEach(function (e) {
         if (!same) add('error', 'input', clientName, e.r, empCol, e.who, 'Employee number ' + no + ' is also used on row ' + (list[0].r + 1) + ' for "' + list[0].name + '"', 'Each person needs their own number, or the wrong person gets paid.');
-        else {
-          add('review', 'input', clientName, e.r, empCol, e.who, 'Employee number ' + no + ' appears on rows ' + list.map(function (x) { return x.r + 1; }).join(' and ') + ' (two roles?)', 'Check payroll pays both lines and not twice.');
-          if (names.some(function (n) { return n !== names[0]; })) add('error', 'input', clientName, e.r, surCol >= 0 ? surCol : (nameCol >= 0 ? nameCol : empCol), e.who, 'Name spelled differently for the same employee number: "' + list[0].name + '" (row ' + (list[0].r + 1) + ') vs "' + e.name + '"', 'Use the exact spelling held in the payroll system on both rows.');
-        }
+        else if (names.some(function (n) { return n !== names[0]; })) add('error', 'input', clientName, e.r, surCol >= 0 ? surCol : (nameCol >= 0 ? nameCol : empCol), e.who, 'Name spelled differently for the same employee number: "' + list[0].name + '" (row ' + (list[0].r + 1) + ') vs "' + e.name + '"', 'Use the exact spelling held in the payroll system on both rows.');
+      });
+      if (!same) return;
+      var byDay = {};
+      list.forEach(function (e) {
+        e.dayLog.forEach(function (d) {
+          var k = d.date ? new Date(d.date).toISOString().slice(0, 10) : 'col' + d.c;
+          (byDay[k] = byDay[k] || []).push({ e: e, c: d.c, v: d.v, date: d.date });
+        });
+      });
+      Object.keys(byDay).forEach(function (k) {
+        var items = byDay[k]; if (items.length < 2) return;
+        var tot = items.reduce(function (a, x) { return a + x.v; }, 0);
+        if (tot <= maxDay) return;
+        var last = items[items.length - 1];
+        add('error', 'input', clientName, last.e.r, last.c, last.e.who,
+          hrs(tot) + ' hours on ' + (last.date ? new Date(last.date).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' }) : 'the same day') + ' across their rows (' + items.map(function (x) { return A(x.e.r, x.c) + ' ' + hrs(x.v) + ' at ' + x.e.site; }).join(', ') + ')',
+          'More than ' + maxDay + ' hours in one day across sites: hours were probably entered twice.');
       });
     });
 
