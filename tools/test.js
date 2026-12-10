@@ -1,0 +1,72 @@
+// Regression test: the clean sample must pass and every planted error must be caught.
+// Run: node tools/test.js
+const fs = require('fs');
+const path = require('path');
+const XLSX = require(path.join(__dirname, '..', 'vendor', 'xlsx.full.min.js'));
+const PC = require(path.join(__dirname, '..', 'checker.js'));
+const read = (f) => XLSX.read(fs.readFileSync(path.join(__dirname, '..', 'samples', f)), { type: 'buffer', cellFormula: true, cellDates: true });
+let failed = 0;
+const ok = (cond, msg) => { console.log((cond ? 'PASS ' : 'FAIL ') + msg); if (!cond) failed++; };
+
+const clean = PC.runChecks(XLSX, read('sample-clean-Dec-2026.xlsx'), {});
+ok(clean.pass && clean.errorCount === 0 && clean.reviewCount === 0, 'clean month is ALL PASS');
+ok(clean.totals.headcount === 10, 'clean month has 10 employees');
+
+const bad = PC.runChecks(XLSX, read('sample-with-errors-Dec-2026.xlsx'), {});
+const has = (cell, re) => bad.issues.some((i) => (i.sheet + '!' + i.cell) === cell && re.test(i.msg));
+ok(!bad.pass, 'error month is ISSUES FOUND');
+ok(has('Client!U4', /Typed value 0 over the formula/), 'typed 0 over weekly pay formula');
+ok(has('Client!K6', /hours 40 .* 45/), 'weekly SUM missing a day');
+ok(has('Client!R7', /Stray space/), 'stray space in hours');
+ok(has('Client!AJ4', /only spaces/), 'whitespace-only timesheet cell');
+ok(has('Client!AE9', /Invalid code "X"/), 'invalid code');
+ok(has('Client!A13', /Missing employee number/), 'missing employee number');
+ok(has('Client!AN14', /marked H but no holiday hours/), 'H with no holiday hours');
+ok(has('Client!AN15', /working pattern/), 'holiday hours vs shift pattern');
+ok(has('Client!C16', /rate is £0.00/), 'zero rate with H');
+ok(has('Client!AT10', /over the total formula/), 'typed value over site total');
+ok(has('Summary!G8', /Summary .* Client/), 'Summary 1p out');
+ok(bad.issues.some((i) => i.sev === 'review' && /4 sick days in a row/.test(i.msg)), 'SSP 4+ sick days flagged');
+ok(bad.issues.some((i) => i.sev === 'review' && /Maternity/.test(i.msg)), 'ML flagged');
+ok(bad.issues.some((i) => i.sev === 'review' && /Absence/.test(i.msg)), 'A flagged');
+ok(bad.issues.some((i) => i.sev === 'review' && /Memo/.test(i.msg)), 'Memo flagged');
+ok(bad.issues.some((i) => i.sev === 'review' && /Redundancy/.test(i.msg)), 'Redundancy flagged');
+
+// Real monthly timesheet layout (cost-centre Summary, two sites, text day headers)
+const meta = (f) => ({ fileName: f });
+const tc = PC.runChecks(XLSX, read('demo-timesheet-clean-4Apr-1May.xlsx'), {}, meta('demo-timesheet-clean-4Apr-1May.xlsx'));
+ok(tc.pass, 'timesheet layout: clean month is ALL PASS');
+ok(tc.summaryMode === 'cost centre', 'timesheet layout: Summary read per cost centre');
+ok(tc.layout.monthly.length === 4 && tc.layout.monthly[3].col === 'BC', 'timesheet layout: four monthly totals AZ:BC found');
+ok(tc.holidays.length === 2 && tc.holidays[0].dates.length === 5, 'timesheet layout: holiday dates listed');
+const te = PC.runChecks(XLSX, read('demo-timesheet-errors-4Apr-1May.xlsx'), {}, meta('demo-timesheet-errors-4Apr-1May.xlsx'));
+const th = (cell, re) => te.issues.some((i) => (i.sheet + '!' + i.cell) === cell && re.test(i.msg));
+ok(!te.pass, 'timesheet layout: error month is ISSUES FOUND');
+ok(th('Client!N4', /Typed value 30 over the formula/), 'typed value over weekly hours');
+ok(th('Client!BA14', /Broken formula .*#REF!/), '#REF! formula that still shows a number');
+ok(th('Client!BA17', /3 unused rows/), 'broken formula on unused rows grouped');
+ok(th('Client!G13', /left over from another period/), 'stale day headers');
+ok(th('Client!A14', /no row on the Summary/), 'cost centre missing from Summary');
+ok(th('Client!D15', /spelled differently/), 'same employee number, different spelling');
+ok(th('Client!AU16', /working pattern/), 'holiday hours vs working pattern');
+ok(th('Summary!AI7', /Difference shows/), 'Summary difference formula');
+
+// Period 4 lessons: SSP code, a stray formula past the table, typed figures on the Summary total row
+{
+  const wb = read('demo-timesheet-clean-4Apr-1May.xlsx');
+  const ws = wb.Sheets.Client, sm = wb.Sheets.Summary;
+  ['S4', 'T4', 'U4', 'V4'].forEach((a) => { ws[a] = { t: 's', v: 'SSP' }; });
+  ws.BF4 = { t: 'e', v: 23, f: 'BE4*#REF!', w: '#REF!' };
+  ws['!ref'] = ws['!ref'].replace(/:[A-Z]+(\d+)$/, ':BF$1');
+  sm.E9 = { t: 'n', v: 999 };
+  const p4 = PC.runChecks(XLSX, wb, {}, meta('demo-timesheet-clean-4Apr-1May.xlsx'));
+  const p4h = (cell, re) => p4.issues.some((i) => (i.sheet + '!' + i.cell) === cell && re.test(i.msg));
+  ok(!p4.issues.some((i) => /Invalid code "SSP"/.test(i.msg)), 'SSP is an allowed code');
+  ok(p4.issues.some((i) => i.sev === 'review' && /sick days in a row \(SSP\)/.test(i.msg)), 'SSP counts towards the sick-days review');
+  ok(p4.layout.monthly.map((m) => m.col).join() === 'AZ,BA,BB,BC', 'stray column with no heading is not taken as a monthly total');
+  ok(p4h('Client!BF4', /Broken formula .*no heading/), 'stray broken formula past the table reported once');
+  ok(p4.issues.filter((i) => /BF/.test(i.cell)).length === 1, 'no knock-on noise from the stray column');
+  ok(p4h('Summary!E9', /Total row does not add up/), 'typed figure on the Summary total row');
+}
+console.log(failed ? `\n${failed} check(s) failed` : '\nAll checks passed');
+process.exit(failed ? 1 : 0);
