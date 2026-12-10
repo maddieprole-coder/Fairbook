@@ -197,6 +197,15 @@
   function renderReport(f, out) {
     applyForms(f);
     var R = f.result;
+    if (!R.employees.length) {
+      var tabsFound = (f.wb && f.wb.SheetNames || []).join(', ');
+      var why = R.issues.filter(function (i) { return i.sev === 'error'; }).slice(0, 3).map(function (i) { return '<li>' + esc(i.msg) + '</li>'; }).join('');
+      out.innerHTML = '<div class="card report-status bad" style="display:block"><b>No one to pay was found in this file.</b>' +
+        '<p style="margin:8px 0">This page reads each person\'s row (employee number, name, weekly hours and pay) from the <b>' + esc(state.cfg.clientSheet || 'Client') + '</b> tab. ' +
+        'Tabs in this file: <b>' + esc(tabsFound || 'none') + '</b>.</p>' + (why ? '<ul style="margin:0 0 8px">' + why + '</ul>' : '') +
+        '<p style="margin:0">If the people are on a tab with a different name, set it in <b>Settings › Client tab name</b>. If your summary sheet is laid out differently, send an example so the report can be taught to read it.</p></div>';
+      return;
+    }
     out.innerHTML = '<div class="card report-status ' + (R.pass ? 'ok' : 'bad') + '"><span class="dot ' + (R.pass ? 'pass' : 'fail') + '"></span><div>' +
       (R.pass ? '<b>The sheet passes every check.</b>' : '<b>' + R.errorCount + ' error' + (R.errorCount > 1 ? 's' : '') + ' on this sheet</b>: those people are shaded red below. Drop the same file on the <a href="#check">Site checker</a> to see and fix them.') +
       '</div></div><div class="card"><div class="panel" data-p="payroll"></div></div>';

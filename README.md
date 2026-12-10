@@ -64,5 +64,6 @@ Then go to http://localhost:8000. Password-protected files need `localhost` or `
 - `decrypt.js`: opens password-protected `.xlsx` files (Excel 2010+ AES encryption) with the browser's built-in crypto.
 - `vendor/xlsx.full.min.js`: SheetJS spreadsheet reader. Version 0.18.5.
 - `node tools/test.js`: regression test. The clean sample must pass and every planted error must be caught. It runs on GitHub on every push (`.github/workflows/test.yml`).
+- `node tools/stamp.js`: run before each push. It adds a version to the script and style links in `index.html`, so browsers load the new copy straight away.
 - `node tools/build-single.js`: rebuilds the one-file copy into `dist/`; copy `dist/payroll-check.html` to the top folder after changing the app.
 - `node tools/make-samples.js`: rebuilds the demo workbooks (needs LibreOffice for recalculation).
