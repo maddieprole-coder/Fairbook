@@ -663,7 +663,7 @@
         all.forEach(function (x) { aSum += num(cellAt(x.r, tc)); });
         var fmt = function (v) { return isHoursKind(cols[tc].kind) || cols[tc].isDay ? hrs(v) + ' hrs' : money(v); };
         if (isBlank(cl) && !hasF(cl)) {
-          if (Math.abs(bSum) > 0.004 && inBlock.length && (totF[tc] || !cols[tc].isDay)) add('error', 'sitetotals', clientName, tr.r, tc, label, 'Total missing for ' + (cols[tc].bottom || colName(tc)) + ' (rows add up to ' + fmt(bSum) + ')', 'Add a SUM for this column.');
+          if (Math.abs(bSum) > 0.004 && inBlock.length && totF[tc]) add('error', 'sitetotals', clientName, tr.r, tc, label, 'Total missing for ' + (cols[tc].bottom || colName(tc)) + ' (rows add up to ' + fmt(bSum) + ')', 'Add a SUM for this column.');
           return;
         }
         if (!hasF(cl) && totF[tc]) add('error', 'formulas', clientName, tr.r, tc, label, 'Typed value ' + txt(cl) + ' over the total formula in ' + (cols[tc].bottom || colName(tc)), 'Put the SUM back so the total updates.');
