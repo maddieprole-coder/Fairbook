@@ -114,6 +114,13 @@ ok(th('Summary!AI7', /Difference shows/), 'Summary difference formula');
   ok(!dp.issues.some((i) => i.cell === 'B15' && /also used/.test(i.msg)), 'the matching row is not blamed for the different person');
 }
 
+{
+  const wb = read('demo-timesheet-clean-4Apr-1May.xlsx');
+  wb.Sheets.Client.C14.v = wb.Sheets.Client.C14.v + ' ';
+  const R = PC.runChecks(XLSX, wb, {}, meta('demo-timesheet-clean-4Apr-1May.xlsx'));
+  ok(!R.issues.some((i) => /space/.test(i.msg)), 'a space after a name is ignored');
+}
+
 // a stray formula a million rows down must not freeze the check
 {
   const wb = read('demo-timesheet-clean-4Apr-1May.xlsx');

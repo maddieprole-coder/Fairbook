@@ -1500,10 +1500,7 @@ var o=[];var l=Array.isArray(e);for(f=n.s.c;f<=n.e.c;++f)s[f]=ya(f);for(var c=n.
         else if (ec && ec.t === 's' && ec.v !== ec.v.trim()) add('error', 'input', clientName, r, empCol, who, 'Employee number has a stray space: "' + ec.v + '"', 'Retype it without spaces so payroll can match it.');
       }
       if (!name && (nameCol >= 0 || firstCol >= 0)) add('error', 'input', clientName, r, nameCol >= 0 ? nameCol : firstCol, who, 'Missing employee name', '');
-      [nameCol, firstCol, surCol].forEach(function (nc) {
-        if (nc < 0) return; var cl = cellAt(r, nc);
-        if (cl && cl.t === 's' && cl.v.trim() && cl.v !== cl.v.trim()) add('review', 'input', clientName, r, nc, who, cols[nc].role + ' has a stray space: "' + cl.v + '"', 'Tidy it so it matches the payroll system exactly.');
-      });
+      // spaces before or after a name are ignored (they do not affect pay)
 
       // rate
       var rateCell = rateCol >= 0 ? cellAt(r, rateCol) : null;
