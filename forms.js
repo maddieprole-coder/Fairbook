@@ -238,17 +238,16 @@
   // opts: { site, period, checkedBy, printedAt, people: [{ name, empNo, dates, status }], forms: [{ fileName, kind, bytes, text, stamp: [lines] }] }
   var PINK = { fill: [0.992, 0.894, 0.918], line: [0.89, 0.55, 0.65], ink: [0.55, 0.12, 0.28] };
   function latin(s) { return String(s == null ? '' : s).replace(/[–—]/g, '-').replace(/[‘’]/g, "'").replace(/[“”]/g, '"').replace(/✓/g, '').replace(/[^\x20-\x7E\xA0-\xFF]/g, '?'); }
+  // one small light-pink line in the top-left margin, like a hand-written "Checked P9 12/11/26"
   function stamp(P, page, font, bold, lines) {
-    // long lines wrap inside the box
-    lines = [].concat.apply([], lines.map(function (t) { return wrap(t, font, 8.5, 190); }));
-    var rgb = P.rgb, size = page.getSize(), w = 210, lh = 11, h = 24 + lines.length * lh;
-    var x = 18, y = size.height - 18 - h;
-    page.drawRectangle({ x: x, y: y, width: w, height: h, color: rgb.apply(null, PINK.fill), borderColor: rgb.apply(null, PINK.line), borderWidth: 1.2, opacity: 0.95 });
+    var text = latin([].concat(lines).join('  ')), rgb = P.rgb, size = page.getSize();
+    var fs = 8.5, tw = bold.widthOfTextAtSize(text, fs), h = 14, w = tw + 24;
+    var x = 22, y = size.height - 12 - h;
+    page.drawRectangle({ x: x, y: y, width: w, height: h, color: rgb.apply(null, PINK.fill), borderColor: rgb.apply(null, PINK.line), borderWidth: 0.6, opacity: 0.95 });
     // tick mark
-    page.drawLine({ start: { x: x + 10, y: y + h - 15 }, end: { x: x + 14, y: y + h - 19 }, thickness: 2, color: rgb.apply(null, PINK.ink) });
-    page.drawLine({ start: { x: x + 14, y: y + h - 19 }, end: { x: x + 22, y: y + h - 9 }, thickness: 2, color: rgb.apply(null, PINK.ink) });
-    page.drawText('CHECKED', { x: x + 28, y: y + h - 18, size: 12, font: bold, color: rgb.apply(null, PINK.ink) });
-    lines.forEach(function (t, i) { page.drawText(t, { x: x + 10, y: y + h - 32 - i * lh, size: 8.5, font: font, color: rgb.apply(null, PINK.ink) }); });
+    page.drawLine({ start: { x: x + 5, y: y + 7 }, end: { x: x + 8, y: y + 4 }, thickness: 1.3, color: rgb.apply(null, PINK.ink) });
+    page.drawLine({ start: { x: x + 8, y: y + 4 }, end: { x: x + 14, y: y + 11 }, thickness: 1.3, color: rgb.apply(null, PINK.ink) });
+    page.drawText(text, { x: x + 18, y: y + 4, size: fs, font: bold, color: rgb.apply(null, PINK.ink) });
   }
   function wrap(text, font, size, width) {
     var out = [];
@@ -293,7 +292,7 @@
                 if (f.page != null) idx = [f.page];
                 // first page: drawn smaller and lower on a fresh page so the stamp never covers anything on the form
                 return doc.embedPdf(src, [idx[0]]).then(function (emb) {
-                  var sz = src.getPage(idx[0]).getSize(), k = 0.86;
+                  var sz = src.getPage(idx[0]).getSize(), k = 0.96;
                   var pg = doc.addPage([sz.width, sz.height]);
                   pg.drawPage(emb[0], { x: sz.width * (1 - k) / 2, y: 0, xScale: k, yScale: k });
                   stamp(P, pg, font, bold, f.stamp);

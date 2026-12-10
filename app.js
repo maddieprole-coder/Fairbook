@@ -730,7 +730,7 @@
   function statusChip(ev) {
     return ({
       match: '<span class="sev ok">Matches · ticked</span>', differ: '<span class="sev error">Dates differ</span>', noH: '<span class="sev error">No H on sheet</span>',
-      outside: '<span class="sev">Other period</span>', nodates: '<span class="sev review">No dates read</span>', nobody: '<span class="sev review">Who is this?</span>',
+      outside: '<span class="sev">Not this period</span>', nodates: '<span class="sev review">No dates read</span>', nobody: '<span class="sev review">Who is this?</span>',
       ambiguous: '<span class="sev review">Who is this?</span>', confirm: '<span class="sev review">Look at the dates</span>'
     })[ev.status] || '';
   }
@@ -754,6 +754,7 @@
       // a scanned page: the dates table next to the H days, and one click to confirm
       if (ev.status !== 'confirm' && !(ev.byEye && ev.form.thumb)) return '';
       var form = ev.form;
+      if (ev.status !== 'confirm' && !form.open) return '';
       return '<tr class="fc-confirm"><td colspan="7"><div class="fc-eye">' +
         (form.thumb ? '<a href="' + form.url + '" target="_blank" rel="noopener" title="Open the whole form"><img src="' + form.thumb + '" alt="Dates table on ' + esc(form.fileName) + '"></a>' : '<a class="btn" href="' + form.url + '" target="_blank" rel="noopener">Open the form</a>') +
         '<div><p class="fc-q">Do the dates on this form for <b>' + esc(f.result.dateRange ? period : '') + '</b> match the sheet?</p>' +
@@ -764,7 +765,10 @@
           : '<button class="linkbtn" type="button" data-fdec="" data-fid="' + form.id + '">Undo</button>') +
         '</div></div></td></tr>';
     };
-    var mine = evs.filter(function (e) { return e.status !== 'outside'; });
+    // forms still waiting for an answer first; forms with an outcome fold up to one line
+    var waiting = function (e) { return /confirm|nobody|ambiguous/.test(e.status) ? 0 : 1; };
+    var mine = evs.filter(function (e) { return e.status !== 'outside' || e.byEye; })
+      .map(function (e, i) { return { e: e, i: i }; }).sort(function (a, b) { return waiting(a.e) - waiting(b.e) || a.i - b.i; }).map(function (x) { return x.e; });
     // sites with holiday or forms, for the print buttons
     var sites = [];
     f.result.holidays.forEach(function (h) { if (sites.indexOf(h.site) < 0) sites.push(h.site); });
@@ -785,13 +789,14 @@
         '<div class="table-wrap"><table class="tbl"><thead><tr><th>Form</th><th>Employee</th><th>Site</th><th>Dates on the form</th><th>H on the sheet</th><th>Result</th><th></th></tr></thead><tbody>' +
         mine.map(function (ev) {
           var form = ev.form, needsPick = ev.status === 'nobody' || ev.status === 'ambiguous' || ev.m.manual;
-          var rowCls = ev.status === 'match' ? 'rowok' : /differ|noH/.test(ev.status) ? 'rowbad' : 'rowwarn';
+          var rowCls = ev.status === 'outside' ? '' : ev.status === 'match' ? 'rowok' : /differ|noH/.test(ev.status) ? 'rowbad' : 'rowwarn';
           return '<tr class="' + rowCls + '"><td>' + (form.url ? '<a href="' + form.url + '" target="_blank" rel="noopener">' + esc(form.fileName) + '</a>' : esc(form.fileName)) + '</td>' +
             '<td>' + (needsPick ? personSelect(form, [f], form.assign ? form.assign.fileId + '|' + form.assign.key : '') : esc(personName(ev))) + '</td>' +
             '<td>' + esc(ev.site || (form.parsed && form.parsed.site) || '') + '</td>' +
             '<td>' + (ev.formDays && ev.formDays.length ? isoRanges(ev.formDays).map(esc).join('<br>') : '<span class="muted">–</span>') + '</td>' +
             '<td>' + (ev.hDays.length ? isoRanges(ev.hDays).map(esc).join('<br>') : '<span class="muted">none</span>') + '</td>' +
-            '<td>' + statusChip(ev) + (evProblem(ev) ? '<div class="fix">' + esc(evProblem(ev)) + '</div>' : '') + '</td>' +
+            '<td>' + statusChip(ev) + (evProblem(ev) ? '<div class="fix">' + esc(evProblem(ev)) + '</div>' : '') +
+              (ev.byEye && form.thumb ? ' <button class="linkbtn fc-tog" type="button" data-ftog="' + form.id + '" aria-expanded="' + !!form.open + '">' + (form.open ? 'Hide form ▴' : 'Show form ▾') + '</button>' : '') + '</td>' +
             '<td><button class="iconbtn" type="button" data-fdel="' + form.id + '" aria-label="Remove ' + esc(form.fileName) + '">&times;</button></td></tr>' + byEye(ev);
         }).join('') + '</tbody></table></div>' : '') +
       (unreadable.length ? '<h4 class="fc-sub">Could not be read: choose who each one is for</h4><div class="table-wrap"><table class="tbl"><tbody>' + unreadable.map(function (form) {
@@ -814,10 +819,14 @@
         autoTickAll(); render();
       });
     });
+    $$('[data-ftog]', el).forEach(function (b) {
+      b.addEventListener('click', function () { var form = state.forms.filter(function (x) { return x.id === b.dataset.ftog; })[0]; if (form) { form.open = !form.open; render(); } });
+    });
     $$('[data-fdec]', el).forEach(function (b) {
       b.addEventListener('click', function () {
         var form = state.forms.filter(function (x) { return x.id === b.dataset.fid; })[0]; if (!form) return;
         form.decision = b.dataset.fdec || null;
+        form.open = !form.decision;
         var ev = formEvals(f).filter(function (e) { return e.form === form; })[0];
         var fm = loadForms(f);
         if (ev && ev.hRows.length) {
@@ -838,6 +847,12 @@
     var by = checkedBy();
     if (!by) { toast('Enter your initials in "Checked by" first'); var bi = $('[data-act="fcby"]'); if (bi) bi.focus(); return; }
     var period = fmtDate(R.dateRange.from) + ' - ' + fmtDate(R.dateRange.to);
+    // "P10" from a file name like Period_10_BQ_..., otherwise the period dates
+    var pm = String(f.name).match(/(?:^|[^a-z])(?:period|p)[\s_\-]*(\d{1,2})(?!\d)/i);
+    var periodLabel = pm ? 'P' + (+pm[1]) : fmtShort(R.dateRange.from) + '-' + fmtShort(R.dateRange.to);
+    function two(n) { return (n < 10 ? '0' : '') + n; }
+    function ddmmyy(t) { var d = new Date(t); return two(d.getDate()) + '/' + two(d.getMonth() + 1) + '/' + String(d.getFullYear()).slice(2); }
+    function fmtShort(t) { var d = new Date(t); return two(d.getUTCDate()) + '/' + two(d.getUTCMonth() + 1); }
     var people = [], forms = [];
     var groups = {};
     R.holidays.filter(function (h) { return h.site === site; }).forEach(function (h) { var k = h.empNo || h.name; (groups[k] = groups[k] || []).push(h); });
@@ -852,7 +867,7 @@
       ev.forEach(function (e) {
         if (!e.form.bytes) return;
         forms.push({ page: e.form.page, fileName: e.form.fileName, kind: e.form.kind === 'docx' || e.form.kind === 'text' ? 'docx' : e.form.kind, bytes: e.form.bytes, text: e.form.text,
-          stamp: [fmtDate(at) + '  |  by ' + by, (e.status === 'match' ? 'Matches timesheet: H ' : 'Checked against: H ') + isoRanges(e.hDays).join(', '), site, period] });
+          stamp: ['Checked ' + periodLabel + ' ' + ddmmyy(at) + ' ' + by] });
       });
     });
     evs.filter(function (e) { return e.status === 'noH'; }).forEach(function (e) { people.push({ name: e.person[0].name, empNo: e.person[0].empNo, dates: '-', status: 'Form but no H on sheet' }); });
