@@ -77,5 +77,14 @@ ok(th('Summary!AI7', /Difference shows/), 'Summary difference formula');
   const md = PC.runChecks(XLSX, wb, {}, meta('demo-timesheet-clean-4Apr-1May.xlsx'));
   ok(md.issues.some((i) => /26 hours on .* across their rows/.test(i.msg)), 'more than 24 hours in one day across sites flagged');
 }
-console.log(failed ?`\n${failed} check(s) failed` : '\nAll checks passed');
+// PL (paternity leave) is a valid code and goes to HR review, even with older saved settings
+{
+  const wb = read('demo-timesheet-clean-4Apr-1May.xlsx');
+  ['S4', 'T4'].forEach((c) => { wb.Sheets.Client[c] = { t: 's', v: 'PL' }; });
+  const pl = PC.runChecks(XLSX, wb, { allowedCodes: 'H, S, A, ML, L' }, meta('demo-timesheet-clean-4Apr-1May.xlsx'));
+  ok(!pl.issues.some((i) => /Invalid code "PL"/.test(i.msg)), 'PL accepted even with old saved codes');
+  ok(pl.issues.some((i) => i.sev === 'review' && /Paternity leave \(PL\) on 2 day/.test(i.msg)), 'PL flagged for HR review');
+  ok(pl.employees.some((e) => e.plDays === 2), 'PL days counted for the payroll report');
+}
+console.log(failed ? `\n${failed} check(s) failed` : '\nAll checks passed');
 process.exit(failed ? 1 : 0);

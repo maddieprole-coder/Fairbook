@@ -26,7 +26,7 @@ Open **Payroll report** at the top of the page (or add `#report` to the link) an
 | Summary reconciliation | Every Summary figure (weekly hours and pay, holiday pay, memo, monthly totals) must match the Client tab to the penny, per cost centre or per employee. It also flags a cost centre or person missing from the Summary, and "Difference" columns that are not Actual − Budget. |
 | Holiday & rate | `H` days with no holiday hours, a rate of £0.00, or holiday hours that do not match the person's normal shift. |
 | Clean input data | Missing employee numbers, one number used for two different people or spellings, more than 24 hours in one day for the same person across their sites (working at several sites is fine), stray spaces, cells that contain only spaces, hours stored as text, invalid codes, and day headers left over from another period (for example "Tues 31st Apr"). |
-| HR review items | `S` or `SSP` for 4+ days in a row (SSP / fit note), `A`, `ML`, `L` (leaver), memo amounts, redundancy pay, and holiday-only staff. These are listed for review and do not fail the check. |
+| HR review items | `S` or `SSP` for 4+ days in a row (SSP / fit note), `A`, `ML` (maternity), `PL` (paternity), `L` (leaver), memo amounts, redundancy pay, and holiday-only staff. These are listed for review and do not fail the check. |
 
 **Holiday dates tab:** lists everyone marked `H` with their exact dates (for example "Mon 20 – Fri 24 Apr"). Tick each person when their holiday form matches. Then add any form you hold that is not on the spreadsheet: that holiday was never entered, so the person would not be paid for it. The count goes into the sign-off record.
 

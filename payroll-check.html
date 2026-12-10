@@ -333,7 +333,7 @@ table.grid { border-collapse: separate; border-spacing: 0; font-size: 12px; font
       <p>Drop in the summary sheet. You get one line per person, with all their sites added together, named and ordered like the payroll software's report, ready to print and tick off against it.</p>
       <ul>
         <li><b>Pay due</b> should match the report's <b>Pre-Tax Payment</b>.</li>
-        <li><b>SSP days</b> and <b>ML days</b> show who should have a figure in the report's SSP or Parental Payments column.</li>
+        <li><b>SSP days</b> and <b>ML / PL days</b> (maternity / paternity) show who should have a figure in the report's SSP or Parental Payments column.</li>
         <li>Anyone with an error on the sheet is shaded red. Use the <a href="#check">Site checker</a> to fix it.</li>
       </ul>
     </div>
@@ -616,7 +616,7 @@ var o=[];var l=Array.isArray(e);for(f=n.s.c;f<=n.e.c;++f)s[f]=ya(f);for(var c=n.
     dataStartRow: 0,            // 0 = find the header row automatically
     clientSheet: 'Client',      // exact name, else first tab whose name contains it
     summarySheet: 'Summary',
-    allowedCodes: 'H, S, SSP, A, ML, L',
+    allowedCodes: 'H, S, SSP, A, ML, PL, L',
     sickCodes: 'S, SSP',        // codes that count as sick days
     tolerance: 0.005,           // to the penny
     maxDailyHours: 24,
@@ -636,13 +636,13 @@ var o=[];var l=Array.isArray(e);for(f=n.s.c;f<=n.e.c;++f)s[f]=ya(f);for(var c=n.
     { id: 'summary', label: 'Summary reconciliation', desc: 'Every figure on the Summary tab matches the Client tab to the penny' },
     { id: 'holiday', label: 'Holiday & rate', desc: 'H days have holiday hours, a rate above £0.00 and match the working pattern' },
     { id: 'input', label: 'Clean input data', desc: 'Employee numbers, names, codes, spaces and date headers are correct' },
-    { id: 'hr', label: 'HR review items', desc: 'S or SSP (4+ days), A, ML, L, Memo and Redundancy flagged for review' }
+    { id: 'hr', label: 'HR review items', desc: 'S or SSP (4+ days), A, ML, PL, L, Memo and Redundancy flagged for review' }
   ];
 
   var DAY_RE = /\b(mon|monday|tue|tues|tuesday|wed|weds|wednesday|thu|thur|thurs|thursday|fri|friday|sat|saturday|sun|sunday)\b/i;
   var WEEKDAY_INDEX = { sun: 0, mon: 1, tue: 2, wed: 3, thu: 4, fri: 5, sat: 6 };
   var MONTHS = { jan: 0, feb: 1, mar: 2, apr: 3, may: 4, jun: 5, jul: 6, aug: 7, sep: 8, oct: 9, nov: 10, dec: 11 };
-  var HR_CODES = { A: 'Absence (A)', ML: 'Maternity leave (ML)', L: 'Leaver (L): check final pay, holiday owed and P45' };
+  var HR_CODES = { A: 'Absence (A)', ML: 'Maternity leave (ML)', PL: 'Paternity leave (PL)', L: 'Leaver (L): check final pay, holiday owed and P45' };
 
   function round2(n) { return Math.round((n + Number.EPSILON) * 100) / 100; }
   function money(n) { n = n || 0; return (n < -0.004 ? '-£' : '£') + Math.abs(n).toLocaleString('en-GB', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
@@ -847,6 +847,7 @@ var o=[];var l=Array.isArray(e);for(f=n.s.c;f<=n.e.c;++f)s[f]=ya(f);for(var c=n.
     // ---------- rows ----------
     var allowedSet = {}; var allowed = parseCodes(cfg.allowedCodes); allowed.forEach(function (x) { allowedSet[x] = true; });
     var sickSet = {}; parseCodes(cfg.sickCodes == null ? 'S, SSP' : cfg.sickCodes).forEach(function (x) { sickSet[x] = true; allowedSet[x] = true; });
+    Object.keys(HR_CODES).forEach(function (x) { allowedSet[x] = true; });
     function idText(r) {
       var e = empCol >= 0 ? txt(cellAt(r, empCol)).trim() : '';
       var n = nameCol >= 0 ? txt(cellAt(r, nameCol)).trim() : [firstCol, surCol].filter(function (x) { return x >= 0; }).map(function (x) { return txt(cellAt(r, x)).trim(); }).filter(Boolean).join(' ');
@@ -1193,6 +1194,7 @@ var o=[];var l=Array.isArray(e);for(f=n.s.c;f<=n.e.c;++f)s[f]=ya(f);for(var c=n.
       flush();
       emp.sDays = seq.filter(function (s) { return sickSet[s.code]; }).length;
       emp.mlDays = seq.filter(function (s) { return s.code === 'ML'; }).length;
+      emp.plDays = seq.filter(function (s) { return s.code === 'PL'; }).length;
       emp.aDays = seq.filter(function (s) { return s.code === 'A'; }).length;
       emp.leaver = seq.some(function (s) { return s.code === 'L'; });
 
@@ -1867,9 +1869,9 @@ var o=[];var l=Array.isArray(e);for(f=n.s.c;f<=n.e.c;++f)s[f]=ya(f);for(var c=n.
     files.forEach(function (ff) { var R = ff.result; R.employees.forEach(function (e) {
       var k = e.empNo ? 'n' + e.empNo : 'r' + e.r;
       var x = by[k];
-      if (!x) { x = by[k] = { empNo: e.empNo, name: payName(e), full: e.name, sort: (e.surname || e.name || '').toLowerCase(), r: e.r, fileIdx: files.indexOf(ff), rows: [], sites: [], files: [], hours: 0, pay: 0, holHours: 0, holPay: 0, memo: 0, red: 0, gross: 0, sDays: 0, mlDays: 0, aDays: 0, leaver: false, errors: 0 }; list.push(x); }
+      if (!x) { x = by[k] = { empNo: e.empNo, name: payName(e), full: e.name, sort: (e.surname || e.name || '').toLowerCase(), r: e.r, fileIdx: files.indexOf(ff), rows: [], sites: [], files: [], hours: 0, pay: 0, holHours: 0, holPay: 0, memo: 0, red: 0, gross: 0, sDays: 0, mlDays: 0, plDays: 0, aDays: 0, leaver: false, errors: 0 }; list.push(x); }
       x.rows.push(ff.id + ':' + (e.r + 1)); if (x.sites.indexOf(e.site) < 0) x.sites.push(e.site); if (x.files.indexOf(ff.name) < 0) x.files.push(ff.name);
-      ['hours', 'pay', 'holHours', 'holPay', 'memo', 'red', 'gross', 'sDays', 'mlDays', 'aDays'].forEach(function (k2) { x[k2] += e[k2] || 0; });
+      ['hours', 'pay', 'holHours', 'holPay', 'memo', 'red', 'gross', 'sDays', 'mlDays', 'plDays', 'aDays'].forEach(function (k2) { x[k2] += e[k2] || 0; });
       if (e.leaver) x.leaver = true;
     });
     R.issues.forEach(function (i) {
@@ -1905,13 +1907,13 @@ var o=[];var l=Array.isArray(e);for(f=n.s.c;f<=n.e.c;++f)s[f]=ya(f);for(var c=n.
     var fileTxt = all ? files.length + ' workbooks' : f.name;
     p.innerHTML =
       '<div class="pr-tools no-print"><p class="muted" style="margin:0 0 12px">What each person should be paid this period from the timesheet, one line per person (all their sites added together), named and ordered like the payroll report. ' +
-        '<b>Pay due</b> should match the report\'s <b>Pre-Tax Payment</b>. SSP and maternity pay are worked out by payroll, so people with SSP or ML days should have a figure in the report\'s SSP or Parental Payments column instead.</p>' +
+        '<b>Pay due</b> should match the report\'s <b>Pre-Tax Payment</b>. SSP, maternity and paternity pay are worked out by payroll, so people with SSP, ML or PL days should have a figure in the report\'s SSP or Parental Payments column instead.</p>' +
         (otherPeriods ? '<p class="muted small" style="margin:0 0 10px">' + otherPeriods + ' other workbook(s) loaded are for a different period, so they are not added in.</p>' : '') + (done.length > 1 ? '<div class="filters"><button type="button" class="chip' + (all ? ' on' : '') + '" data-pall="1">All ' + done.length + ' workbooks combined</button><button type="button" class="chip' + (!all ? ' on' : '') + '" data-pall="0">This workbook only</button></div>' : '') +
         '<div class="filters"><span class="sev ' + (ticked === list.length && list.length ? 'ok' : 'review') + '">' + ticked + ' of ' + list.length + ' ticked</span>' +
         '<label class="muted small">Order <select class="search" style="width:auto" data-act="prsort">' + [['emp', 'Employee number'], ['name', 'Surname'], ['sheet', 'Sheet order']].map(function (o) { return '<option value="' + o[0] + '"' + ((f.ui.prSort || 'emp') === o[0] ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select></label>' +
         '<span class="grow"></span><button class="btn" type="button" data-act="prxlsx">Download (Excel)</button><button class="btn primary" type="button" data-act="prprint">Print payroll report</button></div></div>' +
       '<div class="pr-doc"><div class="pr-head"><div><b>Expected pay from timesheet</b> &middot; compare with the payroll report</div><div class="muted small">' + esc(fileTxt) + (range ? ' &middot; ' + esc(range) : '') + (sites ? ' &middot; ' + esc(sites) : '') + ' &middot; printed ' + esc(fmtDateTime(Date.now())) + (errTotal ? ' &middot; <b class="bad-ink">' + errTotal + ' error(s) still to fix on the sheet</b>' : '') + '</div></div>' +
-      '<div class="table-wrap"><table class="tbl pr"><thead><tr><th class="no-print">Matches</th><th>Employee Name</th><th>Emp No</th><th class="num">Basic Hrs</th><th class="num">Basic Pay</th><th class="num">Hol Hrs</th><th class="num">Hol Pay</th><th class="num">Memo</th><th class="num">Redund.</th><th class="num due">Pay due<br><span class="small">= Pre-Tax Payment</span></th><th class="num">SSP days</th><th class="num">ML days</th><th>Notes</th><th class="print-only">&#10003;</th></tr></thead><tbody>' +
+      '<div class="table-wrap"><table class="tbl pr"><thead><tr><th class="no-print">Matches</th><th>Employee Name</th><th>Emp No</th><th class="num">Basic Hrs</th><th class="num">Basic Pay</th><th class="num">Hol Hrs</th><th class="num">Hol Pay</th><th class="num">Memo</th><th class="num">Redund.</th><th class="num due">Pay due<br><span class="small">= Pre-Tax Payment</span></th><th class="num">SSP days</th><th class="num">ML / PL days</th><th>Notes</th><th class="print-only">&#10003;</th></tr></thead><tbody>' +
       list.map(function (x) {
         var key = x.empNo || x.full, on = !!fm.pr[key];
         var notes = [];
@@ -1925,7 +1927,7 @@ var o=[];var l=Array.isArray(e);for(f=n.s.c;f<=n.e.c;++f)s[f]=ya(f);for(var c=n.
           '<td title="' + esc(x.full + ' — ' + x.sites.join(', ')) + '">' + esc(x.name) + '</td><td>' + esc(x.empNo) + '</td>' +
           '<td class="num">' + n2(x.hours) + '</td><td class="num">' + n2(x.pay) + '</td><td class="num">' + n2(x.holHours) + '</td><td class="num">' + n2(x.holPay) + '</td>' +
           '<td class="num">' + n2(x.memo) + '</td><td class="num">' + n2(x.red) + '</td><td class="num due"><b>' + n2(x.gross) + '</b></td>' +
-          '<td class="num">' + (x.sDays || '') + '</td><td class="num">' + (x.mlDays || '') + '</td><td class="small">' + esc(notes.join(' · ')) + '</td><td class="print-only"><span class="tickbox"></span></td></tr>';
+          '<td class="num">' + (x.sDays || '') + '</td><td class="num">' + (x.mlDays || x.plDays ? (x.mlDays ? x.mlDays + ' ML' : '') + (x.mlDays && x.plDays ? ', ' : '') + (x.plDays ? x.plDays + ' PL' : '') : '') + '</td><td class="small">' + esc(notes.join(' · ')) + '</td><td class="print-only"><span class="tickbox"></span></td></tr>';
       }).join('') +
       '</tbody><tfoot><tr><td class="no-print"></td><td><b>Total (' + list.length + ' people)</b></td><td></td><td class="num">' + n2(tot.hours) + '</td><td class="num">' + n2(tot.pay) + '</td><td class="num">' + n2(tot.holHours) + '</td><td class="num">' + n2(tot.holPay) + '</td><td class="num">' + n2(tot.memo) + '</td><td class="num">' + n2(tot.red) + '</td><td class="num due"><b>' + n2(tot.gross) + '</b></td><td></td><td></td><td></td><td class="print-only"></td></tr></tfoot></table></div></div>';
     $$('input[data-pk]', p).forEach(function (cb) { cb.addEventListener('change', function () { if (cb.checked) fm.pr[cb.dataset.pk] = true; else delete fm.pr[cb.dataset.pk]; savePr(); panelPayroll(f, p, out); }); });
@@ -1940,8 +1942,8 @@ var o=[];var l=Array.isArray(e);for(f=n.s.c;f<=n.e.c;++f)s[f]=ya(f);for(var c=n.
       setTimeout(function () { if (document.body.classList.contains('print-payroll') && !window.matchMedia('print').matches) done(); }, 1000);
     });
     $('[data-act="prxlsx"]', p).addEventListener('click', function () {
-      var rows = [['Employee Name', 'Full name', 'Emp No', 'Sites', 'Basic Hrs', 'Basic Pay', 'Hol Hrs', 'Hol Pay', 'Memo', 'Redundancy', 'Pay due (= Pre-Tax Payment)', 'SSP days', 'ML days', 'Leaver', 'Errors on sheet', 'Matches report']]
-        .concat(list.map(function (x) { return [x.name, x.full, x.empNo, x.sites.join(', '), +n2(x.hours), +n2(x.pay), +n2(x.holHours), +n2(x.holPay), +n2(x.memo), +n2(x.red), +n2(x.gross), x.sDays, x.mlDays, x.leaver ? 'Yes' : '', x.errors, fm.pr[x.empNo || x.full] ? 'Yes' : '']; }))
+      var rows = [['Employee Name', 'Full name', 'Emp No', 'Sites', 'Basic Hrs', 'Basic Pay', 'Hol Hrs', 'Hol Pay', 'Memo', 'Redundancy', 'Pay due (= Pre-Tax Payment)', 'SSP days', 'ML days', 'PL days', 'Leaver', 'Errors on sheet', 'Matches report']]
+        .concat(list.map(function (x) { return [x.name, x.full, x.empNo, x.sites.join(', '), +n2(x.hours), +n2(x.pay), +n2(x.holHours), +n2(x.holPay), +n2(x.memo), +n2(x.red), +n2(x.gross), x.sDays, x.mlDays, x.plDays, x.leaver ? 'Yes' : '', x.errors, fm.pr[x.empNo || x.full] ? 'Yes' : '']; }))
         .concat([['Total', '', '', '', +n2(tot.hours), +n2(tot.pay), +n2(tot.holHours), +n2(tot.holPay), +n2(tot.memo), +n2(tot.red), +n2(tot.gross)]]);
       var wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(rows), 'Payroll report');
       XLSX.writeFile(wb, 'Payroll report check - ' + (all ? 'all workbooks' : f.name.replace(/\.[^.]+$/, '')) + '.xlsx');

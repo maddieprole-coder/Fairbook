@@ -19,7 +19,7 @@
     dataStartRow: 0,            // 0 = find the header row automatically
     clientSheet: 'Client',      // exact name, else first tab whose name contains it
     summarySheet: 'Summary',
-    allowedCodes: 'H, S, SSP, A, ML, L',
+    allowedCodes: 'H, S, SSP, A, ML, PL, L',
     sickCodes: 'S, SSP',        // codes that count as sick days
     tolerance: 0.005,           // to the penny
     maxDailyHours: 24,
@@ -39,13 +39,13 @@
     { id: 'summary', label: 'Summary reconciliation', desc: 'Every figure on the Summary tab matches the Client tab to the penny' },
     { id: 'holiday', label: 'Holiday & rate', desc: 'H days have holiday hours, a rate above £0.00 and match the working pattern' },
     { id: 'input', label: 'Clean input data', desc: 'Employee numbers, names, codes, spaces and date headers are correct' },
-    { id: 'hr', label: 'HR review items', desc: 'S or SSP (4+ days), A, ML, L, Memo and Redundancy flagged for review' }
+    { id: 'hr', label: 'HR review items', desc: 'S or SSP (4+ days), A, ML, PL, L, Memo and Redundancy flagged for review' }
   ];
 
   var DAY_RE = /\b(mon|monday|tue|tues|tuesday|wed|weds|wednesday|thu|thur|thurs|thursday|fri|friday|sat|saturday|sun|sunday)\b/i;
   var WEEKDAY_INDEX = { sun: 0, mon: 1, tue: 2, wed: 3, thu: 4, fri: 5, sat: 6 };
   var MONTHS = { jan: 0, feb: 1, mar: 2, apr: 3, may: 4, jun: 5, jul: 6, aug: 7, sep: 8, oct: 9, nov: 10, dec: 11 };
-  var HR_CODES = { A: 'Absence (A)', ML: 'Maternity leave (ML)', L: 'Leaver (L): check final pay, holiday owed and P45' };
+  var HR_CODES = { A: 'Absence (A)', ML: 'Maternity leave (ML)', PL: 'Paternity leave (PL)', L: 'Leaver (L): check final pay, holiday owed and P45' };
 
   function round2(n) { return Math.round((n + Number.EPSILON) * 100) / 100; }
   function money(n) { n = n || 0; return (n < -0.004 ? '-£' : '£') + Math.abs(n).toLocaleString('en-GB', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
@@ -250,6 +250,7 @@
     // ---------- rows ----------
     var allowedSet = {}; var allowed = parseCodes(cfg.allowedCodes); allowed.forEach(function (x) { allowedSet[x] = true; });
     var sickSet = {}; parseCodes(cfg.sickCodes == null ? 'S, SSP' : cfg.sickCodes).forEach(function (x) { sickSet[x] = true; allowedSet[x] = true; });
+    Object.keys(HR_CODES).forEach(function (x) { allowedSet[x] = true; });
     function idText(r) {
       var e = empCol >= 0 ? txt(cellAt(r, empCol)).trim() : '';
       var n = nameCol >= 0 ? txt(cellAt(r, nameCol)).trim() : [firstCol, surCol].filter(function (x) { return x >= 0; }).map(function (x) { return txt(cellAt(r, x)).trim(); }).filter(Boolean).join(' ');
@@ -596,6 +597,7 @@
       flush();
       emp.sDays = seq.filter(function (s) { return sickSet[s.code]; }).length;
       emp.mlDays = seq.filter(function (s) { return s.code === 'ML'; }).length;
+      emp.plDays = seq.filter(function (s) { return s.code === 'PL'; }).length;
       emp.aDays = seq.filter(function (s) { return s.code === 'A'; }).length;
       emp.leaver = seq.some(function (s) { return s.code === 'L'; });
 
