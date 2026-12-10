@@ -239,3 +239,28 @@ table.grid { border-collapse: separate; border-spacing: 0; font-size: 12px; font
 .tbl tr.rowwarn td { background: var(--rev-soft); }
 .tbl tr.rowwarn td:first-child { box-shadow: inset 3px 0 0 var(--rev); }
 .tbl tr.rowok td:first-child { box-shadow: inset 3px 0 0 var(--pass); }
+
+/* payroll report tab */
+.pr-head { margin: 0 0 10px; }
+.tbl.pr td, .tbl.pr th { padding: 6px 8px; white-space: nowrap; }
+.tbl.pr td.small { white-space: normal; }
+.tbl.pr .due { background: var(--accent-soft); }
+.tbl.pr tfoot td { border-top: 2px solid var(--ink-2); font-weight: 600; }
+.tbl tr.rowbad td { background: var(--fail-soft); }
+.bad-ink { color: var(--fail); }
+.print-only { display: none; }
+@media print {
+  .print-only { display: table-cell; }
+  .tickbox { display: inline-block; width: 11px; height: 11px; border: 1px solid #444; border-radius: 2px; vertical-align: middle; }
+  body.print-payroll .tbl.pr td.small { font-size: inherit; }
+  body.print-payroll .table-wrap { border-radius: 0; }
+  body.print-payroll .hero, body.print-payroll .kpis, body.print-payroll .checks, body.print-payroll .pr-tools,
+  body.print-payroll .panel:not([data-p="payroll"]) { display: none !important; }
+  body.print-payroll .panel[data-p="payroll"] { display: block !important; }
+  body.print-payroll .card { border: 0; padding: 0; }
+  body.print-payroll .tbl.pr { font-size: 10.5px; }
+  body.print-payroll .tbl.pr td, body.print-payroll .tbl.pr th { padding: 3px 5px; }
+  body.print-payroll .tbl.pr tr { break-inside: avoid; }
+  body.print-payroll .tbl.pr thead { display: table-header-group; }
+  body:not(.print-payroll) .panel[data-p="payroll"] { display: none !important; }
+}

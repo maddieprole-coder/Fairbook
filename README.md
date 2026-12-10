@@ -11,6 +11,10 @@ Use the website link, or download `payroll-check.html` from this repository (als
 
 > Do not paste `payroll-check.html` or the other files into GitHub's web editor: it cuts off anything over 1 MB and the page stops working. Upload files with **Add file → Upload files** instead.
 
+## Payroll report tab
+
+Drop in every workbook for the period. The **Payroll report** tab lists each person once, with their pay from all sites and workbooks added together, named (initials + surname) and ordered by employee number like the payroll software's report. **Pay due** should match the report's **Pre-Tax Payment**. SSP and ML days are shown so you know who should have SSP or Parental Payments instead. Tick each line when it matches, or click **Print payroll report** for an A4 landscape page with a tick box per person. Workbooks for a different period are never added in.
+
 ## What it checks
 
 | Check | What it catches |

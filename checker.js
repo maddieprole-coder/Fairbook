@@ -424,6 +424,8 @@
       var r = er.r, empNo = er.empNo, name = er.name;
       var who = name ? (empNo ? name + ' (' + empNo + ')' : name) : (empNo || 'Row ' + (r + 1));
       var emp = { r: r, empNo: empNo, name: name, who: who, site: siteOf(er), costCentre: costCol >= 0 ? txt(cellAt(r, costCol)).trim() : '', rate: 0, hours: 0, holHours: 0, pay: 0, holPay: 0, memo: 0, red: 0, gross: 0, monthly: {}, dayLog: [], hDays: 0, sDays: 0, hDates: [] };
+      emp.first = firstCol >= 0 ? txt(cellAt(r, firstCol)).replace(/\s+/g, ' ').trim() : '';
+      emp.surname = surCol >= 0 ? txt(cellAt(r, surCol)).replace(/\s+/g, ' ').trim() : '';
       var dates = datesFor(er);
 
       // identity
@@ -593,6 +595,9 @@
       seq.forEach(function (s) { if (sickSet[s.code]) run.push(s); else if (s.code || s.c === undefined || !isBlank(cellAt(r, s.c))) flush(); });
       flush();
       emp.sDays = seq.filter(function (s) { return sickSet[s.code]; }).length;
+      emp.mlDays = seq.filter(function (s) { return s.code === 'ML'; }).length;
+      emp.aDays = seq.filter(function (s) { return s.code === 'A'; }).length;
+      emp.leaver = seq.some(function (s) { return s.code === 'L'; });
 
       result.employees.push(emp);
       if (empNo) (empByNo[empNo] = empByNo[empNo] || []).push(emp);
