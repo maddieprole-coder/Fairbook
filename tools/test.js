@@ -113,5 +113,31 @@ ok(th('Summary!AI7', /Difference shows/), 'Summary difference formula');
   ok(dp.issues.some((i) => i.cell === 'B16' && /also used on row 14/.test(i.msg)), 'a different person on the same number is still an error');
   ok(!dp.issues.some((i) => i.cell === 'B15' && /also used/.test(i.msg)), 'the matching row is not blamed for the different person');
 }
-console.log(failed ? `\n${failed} check(s) failed` : '\nAll checks passed');
-process.exit(failed ? 1 : 0);
+
+// ---------- holiday forms ----------
+{
+  const HF = require(path.join(__dirname, '..', 'forms.js'));
+  const R = PC.runChecks(XLSX, read('demo-timesheet-clean-4Apr-1May.xlsx'), {}, meta('demo-timesheet-clean-4Apr-1May.xlsx'));
+  const iso = (d) => d.toISOString().slice(0, 10);
+  const al = {}; R.sites.forEach((s) => { al[s.site] = 1; }); R.employees.forEach((e) => { if (e.siteText) al[e.siteText] = 1; });
+  const book = { id: 'b', from: iso(R.dateRange.from), to: iso(R.dateRange.to), employees: R.employees, siteAliases: Object.keys(al) };
+  const hDaysOf = (m) => [].concat(...R.holidays.filter((h) => m.person.some((e) => e.r === h.r)).map((h) => h.dates.map((d) => iso(d.date))));
+  const form = (name, no, site, first, last) => HF.parse('Annual Leave Request Form\nEmployee name: ' + name + '\nEmployee number: ' + no + '\nSite: ' + site +
+    '\nFirst day of holiday: ' + first + '\nLast day of holiday: ' + last + '\nEmployee signature: ______ Date: 01/04/2026\nReturn to work date: 27/04/2026', { periodFrom: R.dateRange.from });
+  const tom = HF.match(form('Tom Okafor', '200102', 'North Wing', '20/04/2026', '24/04/2026'), [book]);
+  ok(tom && tom.person && tom.person[0].name === 'Tom Okafor' && tom.siteHit, 'form matched to its site and person');
+  ok(tom && HF.compare(form('Tom Okafor', '200102', 'North Wing', '20/04/2026', '24/04/2026'), hDaysOf(tom), book.from, book.to).ok, 'form dates that match the H days pass (signature and return dates ignored)');
+  const sam = form('Sam Reid', '200202', 'Riverside', '13 April 2026', '16 April 2026'), sm = HF.match(sam, [book]);
+  const sc = HF.compare(sam, hDaysOf(sm), book.from, book.to);
+  ok(!sc.ok && sc.problems.some((x) => x.kind === 'notOnForm' && x.days.join() === '2026-04-17'), 'H day missing from the form is found');
+  ok(HF.match(form('Jo Bloggs', '999999', 'Canary Wharf', '20/04/2026', '21/04/2026'), [book]) === null, 'a form for another site is not matched to this workbook');
+  const byName = HF.match(HF.parse('Holiday request\nName: Priya Shah\nFrom 27/04/2026 to 28/04/2026', { periodFrom: R.dateRange.from }), [book]);
+  ok(byName && byName.person && byName.person[0].name === 'Priya Shah', 'form without a site or number is matched by name');
+  const PDFLib = require(path.join(__dirname, '..', 'vendor', 'pdf-lib.min.js'));
+  Promise.resolve(HF.buildSitePdf(PDFLib, { site: 'North Wing', period: '4 Apr 2026 - 1 May 2026', checkedBy: 'MP', printedAt: '10 Dec 2026',
+    people: [{ name: 'Tom Okafor', empNo: '200102', dates: 'Mon 20 - Fri 24 Apr', status: 'Checked 10 Dec 2026' }],
+    forms: [{ fileName: 'tom.txt', kind: 'docx', text: 'Annual leave request\nTom Okafor', stamp: ['10 Dec 2026 | by MP', 'Matches timesheet', 'North Wing'] }] }))
+    .then((bytes) => ok(bytes.length > 1000 && String.fromCharCode.apply(null, bytes.slice(0, 5)) === '%PDF-', 'signed site PDF is built'))
+    .catch((e) => ok(false, 'signed site PDF is built: ' + e.message))
+    .then(() => { console.log(failed ? `\n${failed} check(s) failed` : '\nAll checks passed'); process.exit(failed ? 1 : 0); });
+}

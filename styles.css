@@ -284,3 +284,17 @@ table.grid { border-collapse: separate; border-spacing: 0; font-size: 12px; font
   .pages, .report-status { display: none !important; }
   body.page-report .card { border: 0; padding: 0; box-shadow: none; }
 }
+
+/* holiday forms panel */
+.formscard { margin-bottom: 16px; }
+.formscard .fc-head { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+.formscard .fc-head .grow, .formscard .filters .grow { flex: 1; }
+.formscard .fc-by { display: inline-flex; align-items: center; gap: 6px; }
+.formscard .fc-by input { width: 90px; }
+.formscard .filters { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 12px 0 8px; }
+.formscard .fc-sub { margin: 14px 0 6px; font-size: 14px; }
+.formscard .fc-other { margin-top: 10px; font-size: 13px; }
+.formscard .fix { font-size: 12px; margin-top: 3px; }
+.formscard.slim { padding-top: 12px; padding-bottom: 12px; }
+.panel .formscard { box-shadow: none; margin: 0 0 18px; }
+.formscard .fc-by input.search { width: 90px; min-width: 0; flex: none; }

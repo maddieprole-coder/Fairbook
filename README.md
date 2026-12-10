@@ -15,6 +15,17 @@ Use the website link, or download `payroll-check.html` from this repository (als
 
 Open **Payroll report** at the top of the page (or add `#report` to the link) and drop in the summary sheet. It lists each person once, with their pay from all sites and workbooks added together, named (initials + surname) and ordered by employee number like the payroll software's report. **Pay due** should match the report's **Pre-Tax Payment**. SSP and ML days are shown so you know who should have SSP or Parental Payments instead. Tick each line when it matches, or click **Print payroll report** for an A4 landscape page with a tick box per person. Workbooks for a different period are never added in.
 
+## Holiday forms
+
+Drop holiday forms (PDF or Word .docx, as many as you like) on the Site checker page, with or without the workbooks. They appear at the top of the **Holiday dates** tab. Each form is matched to its site, then to the person (employee number, or name), then its dates are compared with the **H** days:
+
+- **Matches**: the person is ticked as received automatically.
+- **Dates differ** or **form but no H on the sheet**: red error, so the holiday is fixed before payroll.
+- **Scans, photos or unclear forms**: choose the person from a list, then tick by hand.
+- Forms for sites in other workbooks wait until that workbook is dropped in.
+
+Enter your initials in **Checked by**, then click **Print signed forms · <site>**. You get one PDF per site: a cover sheet listing everyone on holiday, then every checked form with a light pink **CHECKED** stamp at the top left (date checked, initials, the matching H dates and the period). Forms stay in your browser only and are forgotten when the page closes; the ticks are remembered.
+
 ## What it checks
 
 | Check | What it catches |

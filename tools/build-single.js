@@ -11,6 +11,10 @@ fs.readdirSync(path.join(root, 'samples')).filter((f) => /^demo-.*\.xlsx$/.test(
 html = html.replace(/<link rel="stylesheet" href="styles\.css(\?v=[^"]*)?">/, () => '<style>\n' + rd('styles.css') + '\n</style>');
 html = html.replace(/<script src="vendor\/xlsx\.full\.min\.js(\?v=[^"]*)?"><\/script>/, () => '<script>\n' + js('vendor/xlsx.full.min.js') + '\n</script>');
 html = html.replace(/<script src="decrypt\.js(\?v=[^"]*)?"><\/script>/, () => '<script>\n' + js('decrypt.js') + '\n</script>');
+html = html.replace(/<script src="forms\.js(\?v=[^"]*)?"><\/script>/, () => '<script>\n' + js('forms.js') + '\n</script>\n' +
+  // PDF libraries, loaded only when a holiday form is dropped
+  ['vendor/pdfjs/pdf.min.js', 'vendor/pdfjs/pdf.worker.min.js', 'vendor/pdf-lib.min.js']
+    .map((f) => '<script type="text/plain" data-lib="' + f + '">\n' + js(f) + '\n</script>').join('\n'));
 html = html.replace(/<script src="checker\.js(\?v=[^"]*)?"><\/script>/, () => '<script>window.PC_SAMPLES = ' + JSON.stringify(samples) + ';</script>\n<script>\n' + js('checker.js') + '\n</script>');
 html = html.replace(/<script src="app\.js(\?v=[^"]*)?"><\/script>/, () => '<script>\n' + js('app.js') + '\n</script>');
 if (/<script src=|href="styles\.css"/.test(html)) throw new Error('an external file is still referenced');

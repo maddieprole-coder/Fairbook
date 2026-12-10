@@ -9,3 +9,11 @@
 node_modules/
 .DS_Store
 dist/
+# Never commit real holiday forms
+*.pdf
+*.docx
+*.doc
+*.jpg
+*.jpeg
+*.png
+!docs/*.png

@@ -6,7 +6,7 @@
 <title>Payroll Check</title>
 <meta name="description" content="Drag in a monthly payroll workbook and check every formula, total, holiday and input before payroll runs. Files never leave your computer.">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%234f46e5'/%3E%3Cpath d='M9 16.5l4.5 4.5L23 11.5' stroke='white' stroke-width='3.2' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
-<link rel="stylesheet" href="styles.css?v=202612101509">
+<link rel="stylesheet" href="styles.css?v=202612101530">
 </head>
 <body>
 <header class="topbar">
@@ -32,9 +32,10 @@
     <div class="drop-inner">
       <div class="drop-icon" aria-hidden="true"><svg viewBox="0 0 48 48"><path d="M14 34h-3a8 8 0 0 1-1-15.9A11 11 0 0 1 31.4 15 9 9 0 0 1 37 34h-3"/><path d="M24 22v16M18 28l6-6 6 6"/></svg></div>
       <h1 id="dropTitle">Drop this month's payroll workbook here</h1>
-      <p>or <button type="button" class="linkbtn" id="btnBrowse">choose files</button> &middot; .xlsx, .xlsm, .xls &middot; several sites at once is fine</p>
+      <p>or <button type="button" class="linkbtn" id="btnBrowse">choose files</button> &middot; .xlsx workbooks, plus holiday forms as PDF or Word &middot; several at once is fine</p>
       <p class="privacy"><svg viewBox="0 0 24 24" class="ico sm"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>Checked inside your browser. Files and passwords are never uploaded.</p>
-      <input type="file" id="fileInput" accept=".xlsx,.xlsm,.xls,.xlsb" multiple hidden>
+      <input type="file" id="fileInput" accept=".xlsx,.xlsm,.xls,.xlsb,.pdf,.docx,.doc,.jpg,.jpeg,.png" multiple hidden>
+      <input type="file" id="formInput" accept=".pdf,.docx,.doc,.jpg,.jpeg,.png,.txt" multiple hidden>
     </div>
   </section>
 
@@ -117,10 +118,11 @@
 
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-<script src="vendor/xlsx.full.min.js?v=202612101509"></script>
-<script src="decrypt.js?v=202612101509"></script>
-<script src="checker.js?v=202612101509"></script>
-<script src="app.js?v=202612101509"></script>
+<script src="vendor/xlsx.full.min.js?v=202612101530"></script>
+<script src="decrypt.js?v=202612101530"></script>
+<script src="forms.js?v=202612101530"></script>
+<script src="checker.js?v=202612101530"></script>
+<script src="app.js?v=202612101530"></script>
 <script>
   // If something did not load, say so on the page instead of failing silently
   (function () {

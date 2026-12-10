@@ -442,6 +442,7 @@
       emp.first = firstCol >= 0 ? txt(cellAt(r, firstCol)).replace(/\s+/g, ' ').trim() : '';
       emp.surname = surCol >= 0 ? txt(cellAt(r, surCol)).replace(/\s+/g, ' ').trim() : '';
       emp.role = roleCol >= 0 ? txt(cellAt(r, roleCol)).replace(/\s+/g, ' ').trim() : '';
+      emp.siteText = siteCol >= 0 ? txt(cellAt(r, siteCol)).replace(/\s+/g, ' ').trim() : '';
       var dates = datesFor(er);
 
       // identity

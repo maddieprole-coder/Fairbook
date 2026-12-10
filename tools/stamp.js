@@ -4,6 +4,6 @@ const fs = require('fs'), path = require('path');
 const file = path.join(__dirname, '..', 'index.html');
 const v = process.argv[2] || new Date().toISOString().replace(/\D/g, '').slice(0, 12);
 let html = fs.readFileSync(file, 'utf8');
-html = html.replace(/(href="styles\.css|src="(?:vendor\/xlsx\.full\.min|decrypt|checker|app)\.js)(\?v=[^"]*)?"/g, (m, a) => a + '?v=' + v + '"');
+html = html.replace(/(href="styles\.css|src="(?:vendor\/xlsx\.full\.min|decrypt|forms|checker|app)\.js)(\?v=[^"]*)?"/g, (m, a) => a + '?v=' + v + '"');
 fs.writeFileSync(file, html);
 console.log('stamped', v);
