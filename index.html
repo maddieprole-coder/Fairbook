@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Payroll Check</title>
+<meta name="description" content="Drag in a monthly payroll workbook and check every formula, total, holiday and input before payroll runs. Files never leave your computer.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%234f46e5'/%3E%3Cpath d='M9 16.5l4.5 4.5L23 11.5' stroke='white' stroke-width='3.2' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">
+    <span class="logo" aria-hidden="true"><svg viewBox="0 0 32 32"><rect width="32" height="32" rx="8"/><path d="M9 16.5l4.5 4.5L23 11.5"/></svg></span>
+    <div>
+      <div class="brand-name">Payroll Check</div>
+      <div class="brand-sub">Pre-payroll checks for the Client &amp; Summary tabs</div>
+    </div>
+  </div>
+  <nav class="top-actions">
+    <button class="btn ghost" id="btnHistory" type="button"><svg viewBox="0 0 24 24" class="ico"><path d="M12 8v4l3 2M3.05 11a9 9 0 1 1 .5 4M3 4v5h5"/></svg>Sign-off history <span class="pill" id="histCount">0</span></button>
+    <button class="btn ghost" id="btnSettings" type="button"><svg viewBox="0 0 24 24" class="ico"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></svg>Settings</button>
+  </nav>
+</header>
+
+<main id="main">
+  <section class="drop" id="drop" tabindex="0" aria-label="Drop payroll workbooks here or press Enter to choose files">
+    <div class="drop-inner">
+      <div class="drop-icon" aria-hidden="true"><svg viewBox="0 0 48 48"><path d="M14 34h-3a8 8 0 0 1-1-15.9A11 11 0 0 1 31.4 15 9 9 0 0 1 37 34h-3"/><path d="M24 22v16M18 28l6-6 6 6"/></svg></div>
+      <h1>Drop this month's payroll workbook here</h1>
+      <p>or <button type="button" class="linkbtn" id="btnBrowse">choose files</button> &middot; .xlsx, .xlsm, .xls &middot; several sites at once is fine</p>
+      <p class="privacy"><svg viewBox="0 0 24 24" class="ico sm"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>Checked inside your browser. Files and passwords are never uploaded.</p>
+      <input type="file" id="fileInput" accept=".xlsx,.xlsm,.xls,.xlsb" multiple hidden>
+    </div>
+  </section>
+
+  <section id="empty" class="empty">
+    <div class="empty-grid" id="checkIntro"></div>
+    <p class="samples">No workbook to hand? Try a demo:
+      <button type="button" class="linkbtn" data-sample="samples/demo-timesheet-clean-4Apr-1May.xlsx">clean month</button> &middot;
+      <button type="button" class="linkbtn" data-sample="samples/demo-timesheet-errors-4Apr-1May.xlsx">month with errors</button>
+    </p>
+  </section>
+
+  <nav class="filetabs" id="fileTabs" hidden></nav>
+  <section id="results"></section>
+</main>
+
+<div class="dragover" id="dragOverlay" hidden><div>Drop to check</div></div>
+
+<!-- Password -->
+<dialog id="dlgPassword" class="dlg">
+  <form method="dialog" id="pwForm">
+    <h2>Password-protected workbook</h2>
+    <p class="muted" id="pwFile"></p>
+    <label class="field"><span>Workbook password</span><input type="password" id="pwInput" autocomplete="off" required></label>
+    <label class="check"><input type="checkbox" id="pwRemember" checked> Try this password on the other files I drop until I close this tab</label>
+    <p class="err" id="pwErr" hidden></p>
+    <p class="muted small">The file is opened here in your browser. The password is never stored or sent anywhere.</p>
+    <div class="dlg-actions"><button class="btn ghost" value="cancel" type="button" id="pwCancel">Skip file</button><button class="btn primary" value="ok" id="pwOk">Open</button></div>
+  </form>
+</dialog>
+
+<!-- Settings -->
+<dialog id="dlgSettings" class="dlg wide">
+  <form method="dialog" id="setForm">
+    <h2>Settings</h2>
+    <p class="muted">Defaults suit most workbooks. Columns are found automatically from the headers. Only set an override if the Layout tab shows a column was missed.</p>
+    <div class="grid2">
+      <label class="field"><span>Client tab name</span><input name="clientSheet"></label>
+      <label class="field"><span>Summary tab name</span><input name="summarySheet"></label>
+      <label class="field"><span>First employee row (0 = find automatically)</span><input name="dataStartRow" type="number" min="0" max="200"></label>
+      <label class="field"><span>Monthly total columns at end of row</span><input name="monthlyCount" type="number" min="1" max="10"></label>
+      <label class="field"><span>Allowed timesheet codes</span><input name="allowedCodes"></label>
+      <label class="field"><span>Codes that count as sick days</span><input name="sickCodes"></label>
+      <label class="field"><span>Sick days in a row before SSP review</span><input name="sickRunDays" type="number" min="1" max="30"></label>
+      <label class="field"><span>Max hours in one day</span><input name="maxDailyHours" type="number" min="1" max="24" step="0.5"></label>
+      <label class="field"><span>Pay tolerance (&pound;)</span><input name="tolerance" type="number" min="0" step="0.001"></label>
+    </div>
+    <h3>Column overrides <span class="muted small">(letters, blank = automatic)</span></h3>
+    <div class="grid4">
+      <label class="field"><span>Employee no.</span><input name="overrideEmpNo" placeholder="auto"></label>
+      <label class="field"><span>Name</span><input name="overrideName" placeholder="auto"></label>
+      <label class="field"><span>Rate</span><input name="overrideRate" placeholder="auto"></label>
+      <label class="field"><span>Monthly totals</span><input name="overrideMonthly" placeholder="e.g. AQ,AR,AS,AT"></label>
+    </div>
+    <div class="dlg-actions"><button class="btn ghost" type="button" id="setReset">Reset to defaults</button><span class="grow"></span><button class="btn ghost" value="cancel" type="button" id="setCancel">Cancel</button><button class="btn primary" value="ok">Save &amp; re-check</button></div>
+  </form>
+</dialog>
+
+<!-- History -->
+<dialog id="dlgHistory" class="dlg xwide">
+  <div class="dlg-head"><h2>Sign-off history</h2><button class="iconbtn" type="button" id="histClose" aria-label="Close">&times;</button></div>
+  <p class="muted">A permanent record of each period you froze. It is stored in this browser, so export a backup now and then (or after each sign-off) and keep it with the payroll files.</p>
+  <div class="hist-actions">
+    <button class="btn" type="button" id="histCsv">Export CSV</button>
+    <button class="btn" type="button" id="histXlsx">Export Excel</button>
+    <button class="btn" type="button" id="histJson">Backup (.json)</button>
+    <label class="btn"><input type="file" id="histImport" accept=".json" hidden>Restore backup</label>
+  </div>
+  <div class="table-wrap"><table class="tbl" id="histTable"></table></div>
+</dialog>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script src="vendor/xlsx.full.min.js"></script>
+<script src="decrypt.js"></script>
+<script src="checker.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
