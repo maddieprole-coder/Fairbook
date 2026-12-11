@@ -298,7 +298,7 @@ table.grid { border-collapse: separate; border-spacing: 0; font-size: 12px; font
 .formscard.slim { padding-top: 12px; padding-bottom: 12px; }
 .panel .formscard { box-shadow: none; margin: 0 0 18px; }
 .formscard .fc-by input.search { width: 90px; min-width: 0; flex: none; }
-.formscard .fc-confirm td { background: #fffbea; padding-top: 4px; }
+.formscard .fc-confirm td { background: var(--rev-soft); color: var(--ink); padding-top: 4px; }
 .formscard .fc-eye { display: flex; gap: 16px; align-items: flex-start; flex-wrap: wrap; }
 .formscard .fc-eye img { max-width: 560px; width: 100%; border: 1px solid var(--line, #ddd); border-radius: 6px; background: #fff; }
 .formscard .fc-eye p { margin: 0 0 8px; }

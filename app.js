@@ -672,12 +672,19 @@
   function evalForm(form, m) {
     var R = m.file.result, ev = { form: form, m: m, person: m.person, hRows: [], hDays: [], status: '' };
     if (!m.person) { ev.status = m.ambiguous ? 'ambiguous' : 'nobody'; return ev; }
+    // narrowing to the row the form is about must never drop the rows that hold the H days
+    var hRowsOf = function (list) { var rs = list.map(function (e) { return e.r; }); return R.holidays.filter(function (h) { return rs.indexOf(h.r) >= 0; }).length; };
+    var narrow = function (keep) {
+      if (!keep.length || keep.length === m.person.length) return;
+      if (!hRowsOf(keep) && hRowsOf(m.person)) return;
+      m = Object.assign({}, m, { person: keep }); ev.m = m; ev.person = keep;
+    };
     // someone on several sites: keep the rows for the site written on the form
     var fs = form.parsed && form.parsed.site ? HF.norm(form.parsed.site) : '';
     if (fs && m.person.length > 1) {
       var sc = function (e) { return Math.max.apply(null, [e.site, e.siteText, e.costCentre].map(function (t) { t = HF.norm(t); return !t ? 0 : t === fs ? 3 : (fs.indexOf(t) >= 0 || t.indexOf(fs) >= 0) ? 1 : 0; })); };
       var top = Math.max.apply(null, m.person.map(sc));
-      if (top) { m = Object.assign({}, m, { person: m.person.filter(function (e) { return sc(e) === top; }) }); ev.m = m; ev.person = m.person; }
+      if (top) narrow(m.person.filter(function (e) { return sc(e) === top; }));
     }
     // weekend / night / evening work on its own row: use the row that fits the form
     if (m.person.length > 1) {
@@ -687,7 +694,7 @@
       var rw = function (e) { return words([e.site, e.siteText, e.role].join(' ')); };
       var keep = fw.length ? m.person.filter(function (e) { return rw(e).some(function (w) { return fw.indexOf(w) >= 0; }); })
         : m.person.filter(function (e) { return !rw(e).length; });
-      if (keep.length && keep.length < m.person.length) { m = Object.assign({}, m, { person: keep }); ev.m = m; ev.person = keep; }
+      narrow(keep);
     }
     var rows = m.person.map(function (e) { return e.r; });
     ev.hRows = R.holidays.filter(function (h) { return rows.indexOf(h.r) >= 0; });
