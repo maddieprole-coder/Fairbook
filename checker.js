@@ -24,6 +24,7 @@
     tolerance: 0.005,           // to the penny
     maxDailyHours: 24,
     sickRunDays: 4,             // S on this many days in a row = SSP / fit note review
+    sickNoteDays: 5,            // a sickness spell longer than this many calendar days needs a sick note
     monthlyCount: 4,            // end-of-row monthly total columns
     overrideEmpNo: '',          // column letters, blank = automatic
     overrideName: '',
@@ -626,7 +627,7 @@
       var run = [];
       function flush() {
         if (run.length >= (parseInt(cfg.sickRunDays, 10) || 4)) add('review', 'hr', clientName, r, run[0].c, who, run.length + ' sick days in a row (' + run.map(function (x) { return x.code; }).filter(function (x, i, a) { return a.indexOf(x) === i; }).join('/') + ') — check SSP and fit note',
-          (run[0].date ? fmtDay(run[0].date) + ' to ' + fmtDay(run[run.length - 1].date) : A(r, run[0].c) + ' to ' + A(r, run[run.length - 1].c)) + '. Check SSP; a fit note is needed after 7 days.');
+          (run[0].date ? fmtDay(run[0].date) + ' to ' + fmtDay(run[run.length - 1].date) : A(r, run[0].c) + ' to ' + A(r, run[run.length - 1].c)) + '. Check SSP; a sick note is needed for more than ' + (parseInt(cfg.sickNoteDays, 10) || 5) + ' calendar days.');
         run = [];
       }
       seq.forEach(function (s) { if (sickSet[s.code]) run.push(s); else if (s.code || s.c === undefined || !isBlank(cellAt(r, s.c))) flush(); });

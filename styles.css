@@ -327,3 +327,4 @@ table.grid { border-collapse: separate; border-spacing: 0; font-size: 12px; font
   body.page-sick .sicktbl tr { break-inside: avoid; }
   body.page-sick .tbl tr.rowok td:first-child { box-shadow: none; }
 }
+.sick-periods { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }

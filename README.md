@@ -17,7 +17,7 @@ Open **Payroll report** at the top of the page (or add `#report` to the link) an
 
 ## Sickness page
 
-Open **Sickness** at the top of the page (or add `#sick` to the link). Every workbook you check on the Site checker adds its S and SSP days here, so by the end of the period it lists everyone's sickness from all your sheets: one line per person (all their sites and jobs together, each day counted once), with the dates, number of days, code, and a note when a spell is longer than 7 days (fit note needed). Tick each person as **Sent** once it has gone to payroll, then **Print** or **Download Excel**. The list is kept in this browser for each period; checking a site's workbook again replaces its earlier copy, and the × on a workbook takes it off the list.
+Open **Sickness** at the top of the page (or add `#sick` to the link). Every workbook you check on the Site checker adds its S and SSP days here, so by the end of the period it lists everyone's sickness from all your sheets: one line per person (all their sites and jobs together, each day counted once), with each sickness spell and its calendar days, the number of days sick, the code, and **Sick note needed** when a spell is longer than 5 calendar days (rest days inside a spell count, so someone who works 3 days a week can reach it), otherwise **Self-certify**. It opens on the current (newest) period; earlier periods are buttons at the top. The 5-day limit is `sickNoteDays` in the settings. Tick each person as **Sent** once it has gone to payroll, then **Print** or **Download Excel**. The list is kept in this browser for each period; checking a site's workbook again replaces its earlier copy, and the × on a workbook takes it off the list.
 
 ## Holiday forms
 
