@@ -187,7 +187,15 @@
     ranges = ranges.filter(function (r) { return r.to >= r.from && (r.to - r.from) / DAY < 60; });
     var empNos = (String(text).match(/\b\d{4,8}\b/g) || []);
     if (opts.noDates) { singles = []; ranges = []; }
-    return { text: String(text || ''), norm: ' ' + norm(text) + ' ', site: site, empNos: empNos, singles: singles.map(iso), ranges: ranges.map(function (r) { return { from: iso(r.from), to: iso(r.to) }; }), daysCount: daysCount };
+    // the person's name as written in the name box, and the file name (forms are often saved under the person's name)
+    var nameText = '';
+    lines.forEach(function (l) {
+      var nm = l.match(/^(?:employee'?s?\s*|full\s*|staff\s*)?name\s*(?:of\s*employee)?\s*[:|]?\s*\|?\s*(.*)$/i);
+      if (nm && !nameText) { var v = nm[1].replace(/\|/g, ' ').trim(); if (/[a-z]{2}/i.test(v) && !/signature|number/i.test(v)) nameText = v; }
+    });
+    var fileName = String(opts.fileName || '').replace(/\.[a-z0-9]+$/i, '');
+    if (fileName) (fileName.match(/\b\d{4,8}\b/g) || []).forEach(function (n) { if (empNos.indexOf(n) < 0) empNos.push(n); });
+    return { text: String(text || ''), norm: ' ' + norm(text) + ' ', nameNorm: norm(nameText), fileNorm: norm(fileName), site: site, empNos: empNos, singles: singles.map(iso), ranges: ranges.map(function (r) { return { from: iso(r.from), to: iso(r.to) }; }), daysCount: daysCount };
   }
 
   // every calendar day the form covers
@@ -210,16 +218,51 @@
     });
     return best;
   }
-  function personScore(p, e) {
-    if (e.empNo && p.empNos.indexOf(String(e.empNo).trim()) >= 0) return 10;
+  function lev(a, b) {
+    if (a === b) return 0; if (Math.abs(a.length - b.length) > 2) return 9;
+    var prev = [], cur, i, j;
+    for (j = 0; j <= b.length; j++) prev[j] = j;
+    for (i = 1; i <= a.length; i++) {
+      cur = [i];
+      for (j = 1; j <= b.length; j++) cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+      prev = cur;
+    }
+    return prev[b.length];
+  }
+  // a name word on the form that is the same, or one or two letters off (spelling, scan misreads)
+  function near(t, words) {
+    var allow = t.length >= 8 ? 2 : t.length >= 4 ? 1 : 0;
+    return words.some(function (w) { return w === t || (allow && w.length >= 3 && lev(w, t) <= allow); });
+  }
+  // how sure we are that form p is for employee e (5 or more = sure)
+  function rawPersonScore(p, e) {
+    var no = String(e.empNo || '').trim();
+    if (no && p.empNos.indexOf(no) >= 0) return 10;
     var first = norm(e.first || '').split(' ').filter(function (x) { return x.length > 1; });
     var sur = norm(e.surname || '').split(' ').filter(function (x) { return x.length > 1; });
-    if (!first.length && !sur.length) { var w = norm(e.name).split(' '); sur = w.slice(-1); first = w.slice(0, -1); }
-    var has = function (t) { return p.norm.indexOf(' ' + t + ' ') >= 0; };
-    var s = 0;
-    if (sur.length && sur.every(has)) s += 4; else if (sur.length && sur.some(has)) s += 2;
-    if (first.length && has(first[0])) s += 3;
-    return s >= 5 ? s : 0;
+    if (!first.length && !sur.length) { var w = norm(e.name).split(' ').filter(function (x) { return x.length > 1; }); sur = w.slice(-1); first = w.slice(0, -1); }
+    // look in the name box and the file name first; the whole form only if neither has a name
+    var src = (p.nameNorm || '') + ' ' + (p.fileNorm || '');
+    var words = src.trim() ? src.split(' ').filter(Boolean) : String(p.norm || '').split(' ').filter(Boolean);
+    var fm = first.filter(function (t) { return near(t, words); }).length, sm = sur.filter(function (t) { return near(t, words); }).length;
+    var s = (sm ? 4 : 0) + (sm > 1 ? 1 : 0) + (fm ? 3 : 0) + (fm > 1 ? 1 : 0);
+    // an employee number one digit off, with the name agreeing
+    if (no && s >= 3 && p.empNos.some(function (n) { return n.length === no.length && lev(n, no) === 1; })) return 9;
+    return s;
+  }
+  function personScore(p, e) { var s = rawPersonScore(p, e); return s >= 5 ? s : 0; }
+  // the most likely person when nobody is a sure match (to pre-select in the list), or null
+  function suggest(p, books) {
+    var best = null, tie = false;
+    books.forEach(function (b) {
+      var seen = {};
+      b.employees.forEach(function (e) {
+        var k = e.empNo ? 'n' + e.empNo : 'r' + e.r; if (seen[k]) return; seen[k] = 1;
+        var sc = rawPersonScore(p, e); if (sc < 3) return;
+        if (!best || sc > best.score) { best = { book: b, key: k, score: sc }; tie = false; } else if (sc === best.score) tie = true;
+      });
+    });
+    return best && !tie ? best : null;
   }
   // which loaded workbook (if any) a form belongs to, and who it is for
   function match(p, books) {
@@ -361,7 +404,7 @@
     });
   }
 
-  var api = { extractText: extractText, pdfPages: pdfPages, isScan: isScan, separateForms: separateForms, renderPage: renderPage, parse: parse, formDays: formDays, match: match, compare: compare, norm: norm, buildSitePdf: buildSitePdf };
+  var api = { suggest: suggest, extractText: extractText, pdfPages: pdfPages, isScan: isScan, separateForms: separateForms, renderPage: renderPage, parse: parse, formDays: formDays, match: match, compare: compare, norm: norm, buildSitePdf: buildSitePdf };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.HolidayForms = api;
 })(typeof self !== 'undefined' ? self : this);

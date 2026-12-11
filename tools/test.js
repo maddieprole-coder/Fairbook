@@ -168,6 +168,12 @@ ok(th('Summary!AI7', /Difference shows/), 'Summary difference formula');
   ok(!HF.compare(wkend, ['2026-12-12', '2026-12-19'], '2026-11-30', '2026-12-27', [0, 6]).ok, 'a missing working day inside the range is found');
   ok(HF.isScan('  \n ') && !HF.isScan('Annual Leave Form Employee Name: A Person'), 'scanned pages (no text) are spotted');
   ok(HF.separateForms(['Employee Number: 100688 ...', 'Employee Number: 100712 ...']) && !HF.separateForms(['Employee Number: 100688', 'page two notes']), 'a PDF with one form per page is split');
+  // names read harder before asking
+  const who = (t, o) => { const m = HF.match(HF.parse(t, Object.assign({ periodFrom: R.dateRange.from }, o || {})), [book]); return m && m.person ? m.person[0].name : null; };
+  ok(who('Annual Leave Form\nEmployee Name: | TOM OKAFUR\nApproved: Paul Openibo') === 'Tom Okafor', 'a name one letter off is matched');
+  ok(who('Annual Leave Form\nEmployee Name: |\nFrom 20/04/2026 to 24/04/2026', { fileName: 'tom okafor holiday.pdf' }) === 'Tom Okafor', 'the name in the file name is used');
+  ok(who('Employee Name: Tom Okafor\nEmployee Number: 200109') === 'Tom Okafor', 'an employee number one digit off is matched when the name agrees');
+  ok(who('Employee Name: Okafor\nEmployee Number: 999999') === null && HF.suggest(HF.parse('Employee Name: Okafor', {}), [book]) !== null, 'a surname alone is only a suggestion for the list');
   const PDFLib = require(path.join(__dirname, '..', 'vendor', 'pdf-lib.min.js'));
   Promise.resolve(HF.buildSitePdf(PDFLib, { site: 'North Wing', period: '4 Apr 2026 - 1 May 2026', checkedBy: 'MP', printedAt: '10 Dec 2026',
     people: [{ name: 'Tom Okafor', empNo: '200102', dates: 'Mon 20 - Fri 24 Apr', status: 'Checked 10 Dec 2026' }],

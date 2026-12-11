@@ -588,7 +588,7 @@
         return HF.extractText(form.fileName, form.bytes, { CFB: XLSX.CFB }).then(function (text) {
           form.text = text;
           if (!String(text).replace(/\s/g, '').length) form.error = 'No text in this file. Choose who it is for.';
-          else form.parsed = HF.parse(text, { periodFrom: hint });
+          else form.parsed = HF.parse(text, { periodFrom: hint, fileName: form.fileName });
         });
       }).catch(function (e) { form.error = e.message || String(e); })
         .then(function () { form.status = 'done'; autoTickAll(); render(); });
@@ -602,7 +602,7 @@
   function readPdfForms(form, res, hint) {
     var pages = res.pages, scan = pages.every(HF.isScan);
     if (!scan && !HF.separateForms(pages)) {
-      form.text = pages.join('\n'); form.parsed = HF.parse(form.text, { periodFrom: hint }); return;
+      form.text = pages.join('\n'); form.parsed = HF.parse(form.text, { periodFrom: hint, fileName: form.fileName }); return;
     }
     var base = form.fileName, parts = pages.map(function (t, i) {
       if (i === 0) return form;
@@ -613,14 +613,14 @@
     parts.forEach(function (x, i) { x.page = i; x.fileName = pages.length > 1 ? base + ' · page ' + (i + 1) : base; x.scanned = scan; });
     render();
     return Promise.all(parts.map(function (x, i) {
-      if (!scan) { x.text = pages[i]; x.parsed = HF.parse(x.text, { periodFrom: hint }); return finish(x, i); }
+      if (!scan) { x.text = pages[i]; x.parsed = HF.parse(x.text, { periodFrom: hint, fileName: pages.length === 1 ? base : '' }); return finish(x, i); }
       // scanned page: picture of the dates table to check by eye, and the typed name and number read from the top half
       return HF.renderPage(res.doc, i, 1.6, [0.4, 0.88]).then(function (c) { x.thumb = c.toDataURL('image/jpeg', 0.82); })
         .then(function () { return HF.renderPage(res.doc, i, 2.2, [0, 0.5]); })
         .then(ocr)
         .then(function (text) {
           x.text = text;
-          x.parsed = HF.parse(text, { periodFrom: hint, noDates: true });
+          x.parsed = HF.parse(text, { periodFrom: hint, noDates: true, fileName: pages.length === 1 ? base : '' });
           if (!x.parsed.empNos.length && !/name/i.test(text)) { x.parsed = null; x.error = 'Scanned form: the name could not be read. Choose who it is for.'; }
         }, function (e) { x.error = 'Scanned form' + (e && e.message ? ' (' + e.message + ')' : '') + '. Choose who it is for.'; })
         .then(function () { return finish(x, i); });
@@ -759,6 +759,11 @@
     return issues;
   }
 
+  function guessFor(form) {
+    if (!form.parsed) return '';
+    var g = HF.suggest(form.parsed, checkBooks().map(bookOf));
+    return g ? g.book.id + '|' + g.key : '';
+  }
   // what the reader found on a form, to show why it did not match
   function whatWasRead(form) {
     var t = form.text || '', bits = [];
@@ -848,7 +853,8 @@
         '<p class="muted small" style="margin:0 0 6px">The name and number on these forms did not match anyone on the loaded workbook' + (checkBooks().length > 1 ? 's' : '') + '. If a form is for another site, drop that site\'s workbook too and it is matched by itself.</p>' +
         '<div class="table-wrap"><table class="tbl"><tbody>' + elsewhere.map(function (form) {
           return '<tr class="rowwarn"><td>' + (form.url ? '<a href="' + form.url + '" target="_blank" rel="noopener">' + esc(form.fileName) + '</a>' : esc(form.fileName)) + '</td>' +
-            '<td class="small">' + esc(whatWasRead(form)) + '</td><td>' + personSelect(form, checkBooks(), '') + '</td>' +
+            '<td class="small">' + esc(whatWasRead(form)) + (guessFor(form) ? '<div><b>Best guess selected: check it, then press Use.</b></div>' : '') + '</td><td>' + personSelect(form, checkBooks(), guessFor(form)) +
+              (guessFor(form) ? ' <button class="btn primary" type="button" data-fuse="' + form.id + '">Use</button>' : '') + '</td>' +
             '<td><button class="iconbtn" type="button" data-fdel="' + form.id + '" aria-label="Remove ' + esc(form.fileName) + '">&times;</button></td></tr>';
         }).join('') + '</tbody></table></div>' : '') +
       (evs.length - mine.length ? '<p class="muted small">' + (evs.length - mine.length) + ' form(s) for this site are for a different period, so they are left out.</p>' : '') +
@@ -867,6 +873,13 @@
     });
     $$('[data-ftog]', el).forEach(function (b) {
       b.addEventListener('click', function () { var form = state.forms.filter(function (x) { return x.id === b.dataset.ftog; })[0]; if (form) { form.open = !form.open; render(); } });
+    });
+    $$('[data-fuse]', el).forEach(function (b) {
+      b.addEventListener('click', function () {
+        var sel = b.parentNode.querySelector('.fc-assign'), form = state.forms.filter(function (x) { return x.id === b.dataset.fuse; })[0];
+        if (!form || !sel.value) return; var v = sel.value.split('|');
+        form.assign = { fileId: v[0], key: v.slice(1).join('|') }; form.autoDone = {}; autoTickAll(); render();
+      });
     });
     $$('[data-fdec]', el).forEach(function (b) {
       b.addEventListener('click', function () {
