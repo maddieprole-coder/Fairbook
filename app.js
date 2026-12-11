@@ -27,17 +27,19 @@
   // Two pages share this app: the site-by-site checker (#check, the default) and the payroll report (#report).
   // Each page keeps its own files.
   var state = { files: [], forms: [], activeBy: {}, page: pageFromHash(), cfg: loadCfg(), sessionPassword: null };
-  function pageFromHash() { return /^#report/i.test(location.hash) ? 'report' : 'check'; }
+  function pageFromHash() { return /^#report/i.test(location.hash) ? 'report' : /^#sick/i.test(location.hash) ? 'sick' : 'check'; }
   function pageFiles() { return state.files.filter(function (f) { return f.page === state.page; }); }
   Object.defineProperty(state, 'active', { get: function () { return state.activeBy[state.page] || null; }, set: function (v) { state.activeBy[state.page] = v; } });
   function applyPage() {
-    var rep = state.page === 'report';
+    var rep = state.page === 'report', sick = state.page === 'sick';
+    document.body.classList.toggle('page-sick', sick);
     document.body.classList.toggle('page-report', rep);
     $$('[data-page]').forEach(function (a) { var on = a.dataset.page === state.page; a.classList.toggle('on', on); if (on) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
     $('#dropTitle').textContent = rep ? 'Drop the summary sheet here' : "Drop this month's payroll workbook and holiday forms here";
     $('.brand-sub').textContent = rep ? 'Payroll report: expected pay per person to compare with the payroll software' : 'Pre-payroll checks for the Client & Summary tabs';
     $('#checkIntro').hidden = rep; $('#reportIntro').hidden = !rep;
-    document.title = rep ? 'Payroll report \u00b7 Payroll Check' : 'Payroll Check';
+    document.title = rep ? 'Payroll report \u00b7 Payroll Check' : sick ? 'Sickness to send \u00b7 Payroll Check' : 'Payroll Check';
+    if (sick) $('.brand-sub').textContent = 'Sickness to send to payroll, from every workbook checked this period';
     render();
   }
   window.addEventListener('hashchange', function () { state.page = pageFromHash(); applyPage(); });
@@ -119,6 +121,7 @@
     try {
       entry.result = PC.runChecks(XLSX, entry.wb, state.cfg, { fileName: entry.name, modified: entry.modified });
       entry.status = 'done'; entry._book = null;
+      recordSick(entry);
       if (entry.page === 'check') autoTickAll();
       if (!entry.ui.sheet) entry.ui.sheet = entry.result.clientName;
     } catch (e) {
@@ -174,6 +177,8 @@
 
   // ---------- render ----------
   function render() {
+    if (state.page === 'sick') { renderSick($('#results')); return; }
+    drop.hidden = false;
     var files = pageFiles(), any = files.length > 0;
     $('#empty').hidden = any;
     drop.classList.toggle('compact', any);
@@ -905,6 +910,104 @@
       toast('Signed forms PDF ready: ' + forms.length + ' form' + (forms.length === 1 ? '' : 's'));
     }).catch(function (e) { console.error(e); toast('Could not make the PDF: ' + (e.message || e)); })
       .then(function () { btn.disabled = false; btn.textContent = label; });
+  }
+
+  // ---------- sickness: a running list for the period, built up from every workbook checked ----------
+  function sickIso(d) { return new Date(d).toISOString().slice(0, 10); }
+  function sickPeriods() { try { return JSON.parse(store.getItem('payrollcheck.sick.periods') || '[]'); } catch (e) { return []; } }
+  function sickLoad(pk) { try { return JSON.parse(store.getItem('payrollcheck.sick.' + pk) || 'null') || { books: {}, sent: {} }; } catch (e) { return { books: {}, sent: {} }; } }
+  function sickSave(pk, d) { store.setItem('payrollcheck.sick.' + pk, JSON.stringify(d)); }
+  function recordSick(f) {
+    var R = f.result; if (!R || !R.dateRange || !R.employees.length) return;
+    var pk = sickIso(R.dateRange.from) + '_' + sickIso(R.dateRange.to);
+    var sites = R.sites.map(function (x) { return x.site; }).sort();
+    var d = sickLoad(pk);
+    // the same sites checked again (say after a fix) replace the earlier copy
+    var bk = sites.join(' + ') || f.name;
+    d.books[bk] = { file: f.name, at: Date.now(), sites: sites, people: R.employees.filter(function (e) { return e.sDates && e.sDates.length; }).map(function (e) {
+      return { empNo: e.empNo || '', name: e.name, site: e.site, role: e.role || '', days: e.sDates.map(function (x) { return { d: x.date ? sickIso(x.date) : null, code: x.code, cell: x.cell }; }) };
+    }) };
+    sickSave(pk, d);
+    var ps = sickPeriods(); if (ps.indexOf(pk) < 0) { ps.push(pk); ps.sort().reverse(); store.setItem('payrollcheck.sick.periods', JSON.stringify(ps)); }
+  }
+  function sickPeriodLabel(pk) { var x = pk.split('_'); return fmtDate(x[0] + 'T00:00:00Z') + ' – ' + fmtDate(x[1] + 'T00:00:00Z'); }
+  // one line per person, all their sites together
+  function sickRows(d) {
+    var by = {}, list = [];
+    Object.keys(d.books).forEach(function (bk) {
+      d.books[bk].people.forEach(function (p) {
+        var k = p.empNo ? 'n' + p.empNo : 'm' + String(p.name).toLowerCase().replace(/\s+/g, ' ').trim();
+        var x = by[k]; if (!x) { x = by[k] = { key: k, empNo: p.empNo, name: p.name, sites: [], days: [] }; list.push(x); }
+        if (x.sites.indexOf(p.site) < 0) x.sites.push(p.site);
+        p.days.forEach(function (dy) { x.days.push(Object.assign({ site: p.site }, dy)); });
+      });
+    });
+    list.forEach(function (x) {
+      var seen = {}, dated = [];
+      x.days.forEach(function (dy) { if (dy.d && !seen[dy.d]) { seen[dy.d] = 1; dated.push(dy); } });
+      x.dates = Object.keys(seen).sort();
+      x.undated = x.days.filter(function (dy) { return !dy.d; }).length;
+      x.codes = x.days.map(function (dy) { return dy.code; }).filter(function (c, i, a) { return a.indexOf(c) === i; });
+      // spells: sick dates with no more than a weekend between them
+      var spells = [], cur = null;
+      x.dates.forEach(function (ds) {
+        var t = Date.parse(ds);
+        if (cur && (t - cur.last) / 86400000 <= 3) { cur.last = t; cur.n++; } else { cur = { first: t, last: t, n: 1 }; spells.push(cur); }
+      });
+      x.spells = spells;
+      x.fitNote = spells.some(function (sp) { return (sp.last - sp.first) / 86400000 + 1 > 7; });
+    });
+    list.sort(function (a, b) { return (+a.empNo || 1e12) - (+b.empNo || 1e12) || String(a.name).localeCompare(b.name); });
+    return list;
+  }
+  function renderSick(out) {
+    $('#empty').hidden = true; $('#fileTabs').hidden = true; drop.hidden = true;
+    var ps = sickPeriods();
+    if (!state.sickPeriod || ps.indexOf(state.sickPeriod) < 0) state.sickPeriod = ps[0] || null;
+    if (!ps.length) {
+      out.innerHTML = '<div class="card sick-empty"><h2>Sickness to send to payroll</h2><p>Nothing yet. Every workbook you check on the <a href="#check">Site checker</a> adds its sick days (S and SSP) here, so by the end of the period this page lists everyone\'s sickness from all your sheets.</p></div>';
+      return;
+    }
+    var pk = state.sickPeriod, d = sickLoad(pk), rows = sickRows(d), books = Object.keys(d.books).sort();
+    d.sent = d.sent || {};
+    var sent = rows.filter(function (x) { return d.sent[x.key]; }).length;
+    var total = rows.reduce(function (t, x) { return t + x.dates.length + x.undated; }, 0);
+    out.innerHTML = '<div class="card sick">' +
+      '<div class="sick-head"><div><h2>Sickness to send to payroll</h2><div class="muted">' + esc(sickPeriodLabel(pk)) + ' &middot; ' + books.length + ' workbook' + (books.length === 1 ? '' : 's') + ' checked &middot; ' + rows.length + ' ' + (rows.length === 1 ? 'person' : 'people') + ', ' + total + ' sick day' + (total === 1 ? '' : 's') + '</div></div>' +
+        '<span class="grow"></span>' +
+        (ps.length > 1 ? '<label class="small no-print">Period <select class="search" data-act="sickperiod">' + ps.map(function (x) { return '<option value="' + x + '"' + (x === pk ? ' selected' : '') + '>' + esc(sickPeriodLabel(x)) + '</option>'; }).join('') + '</select></label>' : '') +
+        '<button class="btn no-print" type="button" data-act="sickxlsx">Download Excel</button><button class="btn primary no-print" type="button" data-act="sickprint">Print</button></div>' +
+      '<div class="sick-books no-print">' + books.map(function (bk) {
+        var b = d.books[bk];
+        return '<span class="sick-book" title="' + esc(b.file) + '"><b>' + esc(bk) + '</b> ' + b.people.length + ' sick &middot; checked ' + esc(fmtDate(b.at)) + ' <button class="iconbtn" type="button" data-sickdel="' + esc(bk) + '" aria-label="Remove ' + esc(bk) + '">&times;</button></span>';
+      }).join('') + '<span class="muted small">Check each site\'s workbook on the Site checker and it is added here. Checking it again replaces it.</span></div>' +
+      (rows.length ? '<div class="table-wrap"><table class="tbl sicktbl"><thead><tr><th>Emp No</th><th>Name</th><th>Site</th><th>Sick dates</th><th class="num">Days</th><th>Code</th><th>Note</th><th class="no-print">Sent</th><th class="print-only">Sent</th></tr></thead><tbody>' +
+        rows.map(function (x) {
+          var dates = dateRanges(x.dates.map(function (ds) { return { date: new Date(ds + 'T00:00:00Z') }; }));
+          if (x.undated) dates.push(x.undated + ' undated cell(s)');
+          var note = x.fitNote ? 'Fit note needed (more than 7 days)' : '';
+          return '<tr class="' + (d.sent[x.key] ? 'rowok' : '') + '"><td>' + esc(x.empNo) + '</td><td>' + esc(x.name) + '</td><td>' + x.sites.map(esc).join('<br>') + '</td><td>' + dates.map(esc).join('<br>') + '</td>' +
+            '<td class="num">' + (x.dates.length + x.undated) + '</td><td>' + esc(x.codes.join(', ')) + '</td><td class="small">' + esc(note) + '</td>' +
+            '<td class="no-print"><label class="tick"><input type="checkbox" data-sicksent="' + esc(x.key) + '"' + (d.sent[x.key] ? ' checked' : '') + '> ' + (d.sent[x.key] ? esc(fmtDate(d.sent[x.key])) : '') + '</label></td><td class="print-only"><span class="tickbox"></span></td></tr>';
+        }).join('') + '</tbody></table></div>' +
+        '<p class="muted small sick-foot">' + sent + ' of ' + rows.length + ' sent to payroll.</p>'
+        : '<div class="none"><b>No sickness</b>None of the workbooks checked for this period has S or SSP days.</div>') +
+      '</div>';
+    var sp = $('[data-act="sickperiod"]', out); if (sp) sp.addEventListener('change', function () { state.sickPeriod = sp.value; render(); });
+    $$('[data-sickdel]', out).forEach(function (b) { b.addEventListener('click', function () { delete d.books[b.dataset.sickdel]; sickSave(pk, d); render(); }); });
+    $$('[data-sicksent]', out).forEach(function (cb) { cb.addEventListener('change', function () { if (cb.checked) d.sent[cb.dataset.sicksent] = Date.now(); else delete d.sent[cb.dataset.sicksent]; sickSave(pk, d); render(); }); });
+    $('[data-act="sickprint"]', out).addEventListener('click', function () { window.print(); });
+    $('[data-act="sickxlsx"]', out).addEventListener('click', function () {
+      var aoa = [['Sickness to send to payroll', sickPeriodLabel(pk)], [], ['Emp No', 'Name', 'Site', 'Sick dates', 'Days', 'Code', 'Note', 'Each date']];
+      rows.forEach(function (x) {
+        aoa.push([x.empNo, x.name, x.sites.join(', '), dateRanges(x.dates.map(function (ds) { return { date: new Date(ds + 'T00:00:00Z') }; })).join(', '), x.dates.length + x.undated, x.codes.join(', '), x.fitNote ? 'Fit note needed (more than 7 days)' : '',
+          x.dates.map(function (ds) { return ds.split('-').reverse().join('/'); }).join(', ')]);
+      });
+      var wb = XLSX.utils.book_new(), ws = XLSX.utils.aoa_to_sheet(aoa);
+      ws['!cols'] = [{ wch: 10 }, { wch: 28 }, { wch: 28 }, { wch: 36 }, { wch: 6 }, { wch: 8 }, { wch: 32 }, { wch: 60 }];
+      XLSX.utils.book_append_sheet(wb, ws, 'Sickness');
+      XLSX.writeFile(wb, 'Sickness to send to payroll - ' + sickPeriodLabel(pk).replace(/[–]/g, '-') + '.xlsx');
+    });
   }
 
   // ---------- sheet view ----------

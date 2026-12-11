@@ -311,3 +311,19 @@ table.grid { border-collapse: separate; border-spacing: 0; font-size: 12px; font
 .issues-grouped tr.grp-hr th { color: #8a5a00; }
 .issues-grouped .grp-n { display: inline-block; min-width: 20px; padding: 0 6px; margin-left: 6px; border-radius: 10px; background: rgba(0,0,0,.07); font-size: 12px; text-align: center; color: inherit; }
 .issues-grouped .grp-tog { background: none; border: 0; padding: 0; font: inherit; color: inherit; cursor: pointer; }
+
+/* sickness page */
+.sick .sick-head { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-bottom: 12px; }
+.sick .sick-head h2 { margin: 0 0 2px; font-size: 19px; }
+.sick .sick-head .grow { flex: 1; }
+.sick .sick-books { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 14px; }
+.sick .sick-book { display: inline-flex; align-items: center; gap: 6px; padding: 4px 6px 4px 10px; border: 1px solid var(--line); border-radius: 999px; font-size: 13px; background: var(--surface-2); }
+.sick-empty { max-width: 720px; margin: 0 auto; }
+.sick-empty h2 { margin: 0 0 6px; font-size: 19px; }
+.sicktbl td { vertical-align: top; }
+@media print {
+  body.page-sick .card { border: 0; padding: 0; box-shadow: none; }
+  body.page-sick .sicktbl { font-size: 11px; }
+  body.page-sick .sicktbl tr { break-inside: avoid; }
+  body.page-sick .tbl tr.rowok td:first-child { box-shadow: none; }
+}

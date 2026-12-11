@@ -121,6 +121,12 @@ ok(th('Summary!AI7', /Difference shows/), 'Summary difference formula');
   ok(!R.issues.some((i) => /space/.test(i.msg)), 'a space after a name is ignored');
 }
 
+{
+  const R = PC.runChecks(XLSX, read('demo-timesheet-clean-4Apr-1May.xlsx'), {}, meta('demo-timesheet-clean-4Apr-1May.xlsx'));
+  const sick = R.employees.filter((e) => e.sDates && e.sDates.length);
+  ok(sick.length > 0 && sick.every((e) => e.sDates.length === e.sDays && e.sDates.every((x) => x.date && /^(S|SSP)$/.test(x.code))), 'sick days are kept with their dates and codes for the sickness list');
+}
+
 // a stray formula a million rows down must not freeze the check
 {
   const wb = read('demo-timesheet-clean-4Apr-1May.xlsx');

@@ -6,7 +6,7 @@
 <title>Payroll Check</title>
 <meta name="description" content="Drag in a monthly payroll workbook and check every formula, total, holiday and input before payroll runs. Files never leave your computer.">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%234f46e5'/%3E%3Cpath d='M9 16.5l4.5 4.5L23 11.5' stroke='white' stroke-width='3.2' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
-<link rel="stylesheet" href="styles.css?v=202612101640">
+<link rel="stylesheet" href="styles.css?v=202612110809">
 </head>
 <body>
 <header class="topbar">
@@ -20,6 +20,7 @@
   <nav class="pages" aria-label="Pages">
     <a href="#check" data-page="check">Site checker</a>
     <a href="#report" data-page="report">Payroll report</a>
+    <a href="#sick" data-page="sick">Sickness</a>
   </nav>
   <nav class="top-actions">
     <button class="btn ghost" id="btnHistory" type="button"><svg viewBox="0 0 24 24" class="ico"><path d="M12 8v4l3 2M3.05 11a9 9 0 1 1 .5 4M3 4v5h5"/></svg>Sign-off history <span class="pill" id="histCount">0</span></button>
@@ -118,11 +119,11 @@
 
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-<script src="vendor/xlsx.full.min.js?v=202612101640"></script>
-<script src="decrypt.js?v=202612101640"></script>
-<script src="forms.js?v=202612101640"></script>
-<script src="checker.js?v=202612101640"></script>
-<script src="app.js?v=202612101640"></script>
+<script src="vendor/xlsx.full.min.js?v=202612110809"></script>
+<script src="decrypt.js?v=202612110809"></script>
+<script src="forms.js?v=202612110809"></script>
+<script src="checker.js?v=202612110809"></script>
+<script src="app.js?v=202612110809"></script>
 <script>
   // If something did not load, say so on the page instead of failing silently
   (function () {

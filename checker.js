@@ -626,12 +626,13 @@
       var run = [];
       function flush() {
         if (run.length >= (parseInt(cfg.sickRunDays, 10) || 4)) add('review', 'hr', clientName, r, run[0].c, who, run.length + ' sick days in a row (' + run.map(function (x) { return x.code; }).filter(function (x, i, a) { return a.indexOf(x) === i; }).join('/') + ') — check SSP and fit note',
-          (run[0].date ? fmtDay(run[0].date) + ' to ' + fmtDay(run[run.length - 1].date) : A(r, run[0].c) + ' to ' + A(r, run[run.length - 1].c)) + '. SSP is due from the 4th day; a fit note is needed after 7 days.');
+          (run[0].date ? fmtDay(run[0].date) + ' to ' + fmtDay(run[run.length - 1].date) : A(r, run[0].c) + ' to ' + A(r, run[run.length - 1].c)) + '. Check SSP; a fit note is needed after 7 days.');
         run = [];
       }
       seq.forEach(function (s) { if (sickSet[s.code]) run.push(s); else if (s.code || s.c === undefined || !isBlank(cellAt(r, s.c))) flush(); });
       flush();
       emp.sDays = seq.filter(function (s) { return sickSet[s.code]; }).length;
+      emp.sDates = seq.filter(function (s) { return sickSet[s.code]; }).map(function (s) { return { date: s.date || null, code: s.code, cell: A(r, s.c) }; });
       emp.mlDays = seq.filter(function (s) { return s.code === 'ML'; }).length;
       emp.plDays = seq.filter(function (s) { return s.code === 'PL'; }).length;
       emp.aDays = seq.filter(function (s) { return s.code === 'A'; }).length;

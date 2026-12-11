@@ -15,6 +15,10 @@ Use the website link, or download `payroll-check.html` from this repository (als
 
 Open **Payroll report** at the top of the page (or add `#report` to the link) and drop in the summary sheet. It lists each person once, with their pay from all sites and workbooks added together, named (initials + surname) and ordered by employee number like the payroll software's report. **Pay due** should match the report's **Pre-Tax Payment**. SSP and ML days are shown so you know who should have SSP or Parental Payments instead. Tick each line when it matches, or click **Print payroll report** for an A4 landscape page with a tick box per person. Workbooks for a different period are never added in.
 
+## Sickness page
+
+Open **Sickness** at the top of the page (or add `#sick` to the link). Every workbook you check on the Site checker adds its S and SSP days here, so by the end of the period it lists everyone's sickness from all your sheets: one line per person (all their sites and jobs together, each day counted once), with the dates, number of days, code, and a note when a spell is longer than 7 days (fit note needed). Tick each person as **Sent** once it has gone to payroll, then **Print** or **Download Excel**. The list is kept in this browser for each period; checking a site's workbook again replaces its earlier copy, and the × on a workbook takes it off the list.
+
 ## Holiday forms
 
 Drop holiday forms (PDF or Word .docx, as many as you like) on the Site checker page, with or without the workbooks. They appear at the top of the **Holiday dates** tab. Each form is matched to its site, then to the person (employee number, or name), then its dates are compared with the **H** days:
