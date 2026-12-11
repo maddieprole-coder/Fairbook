@@ -557,7 +557,10 @@
   }
   function lib(name) {
     if (!libPromises[name]) {
-      libPromises[name] = name === 'pdfjs'
+      libPromises[name] = name === 'docx'
+        // Word forms are drawn as they look in Word: docx-preview lays them out, html2canvas takes a picture of each page
+        ? loadScript('vendor/docx/jszip.min.js').then(function () { return loadScript('vendor/docx/docx-preview.min.js'); }).then(function () { return loadScript('vendor/docx/html2canvas.min.js'); }).then(function () { return window.docx; })
+        : name === 'pdfjs'
         // the worker script is loaded on the page itself, so PDF.js runs without a separate worker (works from a file on disk too)
         ? loadScript('vendor/pdfjs/pdf.worker.min.js').then(function () { return loadScript('vendor/pdfjs/pdf.min.js'); }).then(function () { return window.pdfjsLib; })
         : loadScript('vendor/pdf-lib.min.js').then(function () { return window.PDFLib; });
@@ -871,6 +874,32 @@
     $$('[data-print-site]', el).forEach(function (b) { b.addEventListener('click', function () { printSiteForms(f, b.dataset.printSite, b); }); });
   }
 
+  // a Word form as page pictures, keeping its tables, fonts, colours and logo
+  function docxPages(form) {
+    if (form.docxPages) return Promise.resolve(form.docxPages);
+    return lib('docx').then(function (docx) {
+      var host = document.createElement('div');
+      host.style.cssText = 'position:fixed;left:-30000px;top:0;background:#fff';
+      document.body.appendChild(host);
+      return docx.renderAsync(new Blob([form.bytes]), host, null, { inWrapper: false, breakPages: true, ignoreLastRenderedPageBreak: false, experimental: true, useBase64URL: true, renderHeaders: true, renderFooters: true })
+        .then(function () {
+          var out = [], chain = Promise.resolve();
+          $$('section.docx', host).forEach(function (sec) {
+            chain = chain.then(function () {
+              var w = sec.offsetWidth, h = sec.offsetHeight;
+              return window.html2canvas(sec, { scale: 2, backgroundColor: '#ffffff', logging: false, useCORS: true }).then(function (c) {
+                var bin = atob(c.toDataURL('image/png').split(',')[1]), u8 = new Uint8Array(bin.length);
+                for (var i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+                out.push({ png: u8, w: w * 0.75, h: h * 0.75 });
+              });
+            });
+          });
+          return chain.then(function () { if (!out.length) throw new Error('no pages'); form.docxPages = out; return out; });
+        })
+        .then(function (r) { host.remove(); return r; }, function (e) { host.remove(); throw e; });
+    });
+  }
+
   function printSiteForms(f, site, btn) {
     var R = f.result, fm = loadForms(f), evs = formEvals(f).filter(function (e) { return e.site === site; });
     var by = checkedBy();
@@ -895,13 +924,16 @@
       if (!ticked) return;
       ev.forEach(function (e) {
         if (!e.form.bytes) return;
-        forms.push({ page: e.form.page, fileName: e.form.fileName, kind: e.form.kind === 'docx' || e.form.kind === 'text' ? 'docx' : e.form.kind, bytes: e.form.bytes, text: e.form.text,
+        forms.push({ form: e.form, page: e.form.page, fileName: e.form.fileName, kind: e.form.kind === 'docx' || e.form.kind === 'text' ? 'docx' : e.form.kind, bytes: e.form.bytes, text: e.form.text,
           stamp: ['Checked ' + periodLabel + ' ' + ddmmyy(at) + ' ' + by] });
       });
     });
     evs.filter(function (e) { return e.status === 'noH'; }).forEach(function (e) { people.push({ name: e.person[0].name, empNo: e.person[0].empNo, dates: '-', status: 'Form but no H on sheet' }); });
     btn.disabled = true; var label = btn.textContent; btn.textContent = 'Making PDF…';
-    lib('pdflib').then(function (P) {
+    // Word forms keep their look; if one cannot be drawn, its text is used instead
+    Promise.all(forms.filter(function (x) { return x.form.kind === 'docx' && x.form.bytes && /\.docx$/i.test(x.form.fileName); }).map(function (x) {
+      return docxPages(x.form).then(function (pgs) { x.kind = 'pages'; x.pages = pgs; }, function (err) { console.warn('Word form drawn as text:', err); });
+    })).then(function () { return lib('pdflib'); }).then(function (P) {
       return HF.buildSitePdf(P, { site: site, period: period, checkedBy: by, printedAt: fmtDate(Date.now()), people: people, forms: forms });
     }).then(function (bytes) {
       var url = URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' }));

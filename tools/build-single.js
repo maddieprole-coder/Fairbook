@@ -13,7 +13,7 @@ html = html.replace(/<script src="vendor\/xlsx\.full\.min\.js(\?v=[^"]*)?"><\/sc
 html = html.replace(/<script src="decrypt\.js(\?v=[^"]*)?"><\/script>/, () => '<script>\n' + js('decrypt.js') + '\n</script>');
 html = html.replace(/<script src="forms\.js(\?v=[^"]*)?"><\/script>/, () => '<script>\n' + js('forms.js') + '\n</script>\n' +
   // PDF libraries, loaded only when a holiday form is dropped
-  ['vendor/pdfjs/pdf.min.js', 'vendor/pdfjs/pdf.worker.min.js', 'vendor/pdf-lib.min.js']
+  ['vendor/pdfjs/pdf.min.js', 'vendor/pdfjs/pdf.worker.min.js', 'vendor/pdf-lib.min.js', 'vendor/docx/jszip.min.js', 'vendor/docx/docx-preview.min.js', 'vendor/docx/html2canvas.min.js']
     .map((f) => '<script type="text/plain" data-lib="' + f + '">\n' + js(f) + '\n</script>').join('\n'));
 html = html.replace(/<script src="checker\.js(\?v=[^"]*)?"><\/script>/, () => '<script>window.PC_SAMPLES = ' + JSON.stringify(samples) + ';</script>\n<script>\n' + js('checker.js') + '\n</script>');
 html = html.replace(/<script src="app\.js(\?v=[^"]*)?"><\/script>/, () => '<script>\n' + js('app.js') + '\n</script>');

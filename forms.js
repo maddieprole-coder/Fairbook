@@ -83,6 +83,8 @@
     var f = idx >= 0 ? z.FileIndex[idx] : null;
     if (!f) throw new Error('This Word file has no text.');
     var xml = typeof f.content === 'string' ? f.content : new TextDecoder().decode(f.content);
+    // paragraphs inside one table cell stay on one line
+    xml = xml.replace(/<w:tc[ >][\s\S]*?<\/w:tc>/g, function (cell) { return cell.replace(/<\/w:p>(?![\s\S]*<\/w:p>)/, '').replace(/<\/w:p>/g, ' '); });
     return xml.replace(/<\/w:p>\s*<\/w:tc>/g, '</w:tc>').replace(/<\/w:tr>/g, '</w:tr>\n').replace(/<w:tab\/>/g, '\t').replace(/<\/w:tc>/g, ' | ').replace(/<\/w:p>/g, '\n').replace(/<w:br\/>/g, '\n')
       .replace(/<[^>]+>/g, '').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'")
       .split('\n').map(function (l) { return l.replace(/\s*\|\s*$/, '').replace(/[ \t]+/g, ' ').trim(); }).filter(Boolean).join('\n');
@@ -129,7 +131,7 @@
       var d2 = withYear(+m[1], MONTHS[m[2].toLowerCase().slice(0, 3)], m[3], yearHint);
       if (d2 && !overlaps(out, m.index)) out.push({ i: m.index, end: m.index + m[0].length, d: d2 });
     }
-    re = new RegExp('\\b' + MON_RE + '\\.?\\s+(\\d{1,2})(?:st|nd|rd|th)?,?(?:\\s+(\\d{4}))?', 'gi');
+    re = new RegExp('\\b' + MON_RE + '\\.?\\s+(\\d{1,2})(?!\\d)(?:st|nd|rd|th)?,?(?:\\s+(\\d{4}))?', 'gi');
     while ((m = re.exec(line))) {
       var d3 = withYear(+m[2], MONTHS[m[1].toLowerCase().slice(0, 3)], m[3], yearHint);
       if (d3 && !overlaps(out, m.index)) out.push({ i: m.index, end: m.index + m[0].length, d: d3 });
@@ -322,6 +324,18 @@
                   pgs.forEach(function (pg, n) { doc.addPage(pg); if (!n) stamp(P, pg, font, bold, f.stamp); });
                 });
               });
+            }
+            if (f.kind === 'pages') {
+              // pictures of a Word form's pages, at the Word page size
+              var c2 = Promise.resolve();
+              f.pages.forEach(function (pp, n) {
+                c2 = c2.then(function () { return doc.embedPng(pp.png); }).then(function (img) {
+                  var pg = doc.addPage([pp.w, pp.h]);
+                  pg.drawImage(img, { x: 0, y: 0, width: pp.w, height: pp.h });
+                  if (!n) stamp(P, pg, font, bold, f.stamp);
+                });
+              });
+              return c2;
             }
             if (f.kind === 'image') {
               var isPng = f.bytes[0] === 0x89;

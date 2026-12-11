@@ -30,7 +30,7 @@ Drop holiday forms (PDF or Word .docx, as many as you like) on the Site checker 
 - **Photos, or scans in the one-file copy**: choose the person from a list, then confirm the dates the same way.
 - Forms for sites in other workbooks wait until that workbook is dropped in.
 
-Enter your initials in **Checked by**, then click **Print signed forms · <site>**. You get one PDF per site: a cover sheet listing everyone on holiday, then every checked form with a small light-pink stamp in the top-left margin, like "✓ Checked P10 10/12/26 MP" (the period number comes from the workbook file name). Forms stay in your browser only and are forgotten when the page closes; the ticks are remembered.
+Word forms keep their look in the PDF (tables, fonts, logo), drawn in your browser. Enter your initials in **Checked by**, then click **Print signed forms · <site>**. You get one PDF per site: a cover sheet listing everyone on holiday, then every checked form with a small light-pink stamp in the top-left margin, like "✓ Checked P10 10/12/26 MP" (the period number comes from the workbook file name). Forms stay in your browser only and are forgotten when the page closes; the ticks are remembered.
 
 ## What it checks
 
