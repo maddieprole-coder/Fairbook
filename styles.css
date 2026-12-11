@@ -328,3 +328,13 @@ table.grid { border-collapse: separate; border-spacing: 0; font-size: 12px; font
   body.page-sick .tbl tr.rowok td:first-child { box-shadow: none; }
 }
 .sick-periods { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+
+/* combine sheets */
+.combine { padding: 18px 20px; }
+.cb-proof { margin: 12px 0; padding: 10px 14px; border-radius: 10px; font-size: 13.5px; }
+.cb-proof.ok { background: var(--pass-soft); color: var(--ink); border: 1px solid var(--pass-line); }
+.cb-proof.warn { background: var(--rev-soft); color: var(--ink); border: 1px solid var(--rev-line); }
+.cb-move { white-space: nowrap; }
+.cb-move .iconbtn[disabled] { opacity: .3; cursor: default; }
+.cb-kept { margin: 12px 0; }
+.cb-kept summary { cursor: pointer; font-weight: 600; margin-bottom: 8px; }

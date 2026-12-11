@@ -19,6 +19,12 @@ Open **Payroll report** at the top of the page (or add `#report` to the link) an
 
 Open **Sickness** at the top of the page (or add `#sick` to the link). Every workbook you check on the Site checker adds its S and SSP days here, so by the end of the period it lists everyone's sickness from all your sheets: one line per person (all their sites and jobs together, each day counted once), with each sickness spell and its calendar days, the number of days sick, the code, and **Sick note needed** when a spell is longer than 5 calendar days (rest days inside a spell count, so someone who works 3 days a week can reach it), otherwise **Self-certify**. It opens on the current (newest) period; earlier periods are buttons at the top. The 5-day limit is `sickNoteDays` in the settings. Tick each person as **Sent** once it has gone to payroll, then **Print** or **Download Excel**. The list is kept in this browser for each period; checking a site's workbook again replaces its earlier copy, and the × on a workbook takes it off the list.
 
+## Combine sheets page
+
+Open **Combine sheets** and drop in all the site payroll workbooks at once (password-protected ones too). Download one workbook with each site's block from its Client tab, one under another: site name, header, everyone on the site and the site total, in the order of the list (use the arrows to change it).
+
+No figure changes. Every cell is copied exactly as it is. Formulas move to their new rows, and each one is worked out again to prove it gives the same figure as before. A formula that might not (a broken `#REF!`, a link to another tab, a figure that does not match its own formula) is left out, and the cell keeps its figure. The page lists every such cell. Columns are matched by their headings, so a workbook with an extra column (such as Total Sickness Days) still lines up.
+
 ## Holiday forms
 
 Drop holiday forms (PDF or Word .docx, as many as you like) on the Site checker page, with or without the workbooks. They appear at the top of the **Holiday dates** tab. Each form is matched to its site, then to the person (employee number, or name), then its dates are compared with the **H** days:

@@ -174,6 +174,76 @@ ok(th('Summary!AI7', /Difference shows/), 'Summary difference formula');
   ok(who('Annual Leave Form\nEmployee Name: |\nFrom 20/04/2026 to 24/04/2026', { fileName: 'tom okafor holiday.pdf' }) === 'Tom Okafor', 'the name in the file name is used');
   ok(who('Employee Name: Tom Okafor\nEmployee Number: 200109') === 'Tom Okafor', 'an employee number one digit off is matched when the name agrees');
   ok(who('Employee Name: Okafor\nEmployee Number: 999999') === null && HF.suggest(HF.parse('Employee Name: Okafor', {}), [book]) !== null, 'a surname alone is only a suggestion for the list');
+  // ---------- combine sheets ----------
+  {
+    const CB = require(path.join(__dirname, '..', 'combine.js'));
+    // a site workbook laid out like the real Client tab: title, header, people, total
+    const mk = (title, people, opts) => {
+      opts = opts || {};
+      const hdr = ['Cost Centre', 'Emp No', 'First Name', 'Surname', 'Site', 'Site details'];
+      for (let w = 1; w <= 4; w++) { ['Sat', 'Sun', 'Mon', 'Tues', 'Wed', 'Thurs', 'Fri'].forEach((d, i) => hdr.push(d + ' ' + (w * 7 + i) + 'th Nov')); hdr.push('BASIC WK ' + w + ' HOURS', 'BASIC WK ' + w + ' RATE £', 'BASIC WK ' + w + ' TOTAL £'); }
+      hdr.push('HOL PAY HOURS', 'HOL PAY RATE £', 'HOL PAY TOTAL £', 'MEMO AMOUNT £', 'Statutory Redundancy Pay');
+      if (opts.sickCol) hdr.push('Total Sickness Days');
+      hdr.push('BASIC WK 1–4 HOURS', 'BASIC WK 1–4 TOTAL £', 'BASIC INC HOL WK 1–4 HOURS', 'BASIC + HOL + MEMO WK 1–4 TOTAL £');
+      const aoa = [[], [' ' + title], hdr];
+      const C = (n) => XLSX.utils.encode_col(n);
+      const ws = XLSX.utils.aoa_to_sheet(aoa);
+      const first = 4; let r = first;
+      const set = (c, cell) => { ws[C(c) + r] = cell; };
+      const off = opts.sickCol ? 1 : 0;
+      people.forEach((p) => {
+        set(0, { t: 's', v: 'CC1' }); set(1, { t: 'n', v: p.emp }); set(2, { t: 's', v: p.first + ' ' }); set(3, { t: 's', v: p.sur }); set(4, { t: 's', v: title }); set(5, { t: 's', v: 'Operative' });
+        let tot = 0, hrs = 0;
+        for (let w = 0; w < 4; w++) {
+          const d0 = 6 + w * 10; let h = 0;
+          for (let i = 0; i < 7; i++) { const v = p.days[i]; if (v != null) { set(d0 + i, typeof v === 'number' ? { t: 'n', v } : { t: 's', v }); if (typeof v === 'number') h += v; } }
+          set(d0 + 7, { t: 'n', v: h, f: 'SUM(' + C(d0) + r + ':' + C(d0 + 6) + r + ')' }); set(d0 + 8, { t: 'n', v: p.rate }); set(d0 + 9, { t: 'n', v: h * p.rate, f: C(d0 + 7) + r + '*' + C(d0 + 8) + r });
+          hrs += h; tot += h * p.rate;
+        }
+        const hc = 46; set(hc, p.hol ? { t: 'n', v: p.hol } : { t: 'z' }); set(hc + 1, { t: 'n', v: p.rate, f: 'O' + r }); set(hc + 2, p.typedHol != null ? { t: 'n', v: p.typedHol } : { t: 'n', v: (p.hol || 0) * p.rate, f: C(hc + 1) + r + '*' + C(hc) + r });
+        const hp = p.typedHol != null ? p.typedHol : (p.hol || 0) * p.rate;
+        const a = 51 + off;
+        set(a, { t: 'n', v: hrs, f: 'N' + r + '+X' + r + '+AH' + r + '+AR' + r });
+        set(a + 1, p.brokenRef ? { t: 'e', v: 0x17, w: '#REF!', f: 'P' + r + '+Z' + r + '+#REF!' } : { t: 'n', v: tot, f: 'P' + r + '+Z' + r + '+AJ' + r + '+AT' + r });
+        set(a + 2, { t: 'n', v: hrs + (p.hol || 0), f: C(a) + r + '+' + C(46) + r });
+        set(a + 3, p.stale != null ? { t: 'n', v: p.stale, f: C(a + 1) + r + '+' + C(48) + r } : { t: 'n', v: tot + hp, f: C(a + 1) + r + '+' + C(48) + r });
+        r++;
+      });
+      const last = r - 1;
+      set(0, { t: 's', v: title + ' Total ' });
+      [13, 15, 51 + off, 54 + off].forEach((c) => { let s = 0; for (let rr = first; rr <= last; rr++) { const x = ws[C(c) + rr]; if (x && x.t === 'n') s += x.v; } set(c, { t: 'n', v: s, f: 'SUM(' + C(c) + first + ':' + C(c) + last + ')' }); });
+      ws['!ref'] = 'A1:' + C(hdr.length) + r;
+      if (opts.stray) ws['B1048502'] = { t: 'n', v: 0, f: 'SUM(B1:B1048501)' };
+      const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, 'Client');
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([['Summary']]), 'Summary');
+      return wb;
+    };
+    const w1 = mk('North Wing', [{ emp: 100001, first: 'Ana', sur: 'Lopez', rate: 14.8, days: [null, null, 2, 2, 2, 'H', 'H'], hol: 6 },
+      { emp: 100002, first: 'Bo', sur: 'Diaz', rate: 13.94, days: [null, null, 'S', 'S', 1.5, 1.5, 1.5], typedHol: 0 }], { stray: true });
+    const w2 = mk('South Wing', [{ emp: 100003, first: 'Cy', sur: 'Okafor', rate: 15.05, days: [3, 3, null, null, null, null, null] },
+      { emp: 100004, first: 'Di', sur: 'Shah', rate: 14, days: [1, 1, 1, 1, 1, null, null], brokenRef: true },
+      { emp: 100005, first: 'Ed', sur: 'Jones', rate: 14, days: [2, 2, 2, null, null, null, null], stale: 999 }], { sickCol: true });
+    const out = CB.build(XLSX, [{ name: 'p10-north.xlsx', wb: w1 }, { name: 'p10-south.xlsx', wb: w2 }]);
+    const ws = out.ws, v = (a) => ws[a] && ws[a].v, f = (a) => ws[a] && ws[a].f;
+    ok(out.blocks.length === 2 && v('A1') === 'North Wing' && v('A2') === 'Cost Centre' && v('A5') === 'North Wing Total ' && v('A6') === 'South Wing' && v('A11') === 'South Wing Total ', 'blocks are stacked: title, header, people, total');
+    ok(out.rows === 11, 'the stray cell far below the table is not copied');
+    ok(v('C3') === 'Ana ' && v('B3') === 100001 && v('L3') === 'H', 'names, numbers and codes are copied exactly (even a trailing space)');
+    ok(f('N3') === 'SUM(G3:M3)' && v('N3') === 6 && f('P3') === 'N3*O3', 'weekly formulas move to the new row');
+    ok(f('N5') === 'SUM(N3:N4)' && f('N11') === 'SUM(N8:N10)', 'each total row adds up its own block');
+    ok(f('AW4') === undefined && v('AW4') === 0, 'a number typed over a formula stays a typed number');
+    ok(v('BA9') === 0x17 && ws.BA9.t === 'e' && !f('BA9'), 'a broken #REF! formula keeps its #REF! and is not moved');
+    ok(v('BC10') === 999 && !f('BC10'), 'a figure that does not match its own formula keeps the figure');
+    ok(v('BA10') === 336 && f('BA10') === 'P10+Z10+AJ10+AT10', 'a column only one workbook has (Total Sickness Days) is left out and the columns after it line up');
+    ok(out.stats.kept === 3 && out.stats.verified === out.stats.formulas, 'every moved formula was worked out again and matched (' + out.stats.verified + ')');
+    // every copied cell holds exactly the value of its source cell
+    let same = 0, diff = 0;
+    [['p10-north.xlsx', w1], ['p10-south.xlsx', w2]].forEach(([, wb]) => { const src = wb.Sheets.Client; Object.keys(src).forEach((k) => { if (k[0] === '!' || /^B10485/.test(k)) return; const d = XLSX.utils.decode_cell(k); if (d.r < 3) return; const x = src[k]; if (x.v == null) return; const hit = Object.keys(ws).some((o) => o[0] !== '!' && ws[o].v === x.v); if (hit) same++; else diff++; }); });
+    ok(diff === 0 && same > 50, 'every source figure is found in the combined sheet');
+    ok(CB.translate('SUM(G5:M5)', { rowMap: { 4: 9 }, rowOk: () => true, colMap: { 6: 6, 7: 7, 8: 8, 9: 9, 10: 10, 11: 11, 12: 12 }, outColSrc: { 6: 6, 7: 7, 8: 8, 9: 9, 10: 10, 11: 11, 12: 12 }, outRowSrc: { 9: 4 }, filled: () => false }) === 'SUM(G10:M10)', 'a range moves with its row');
+    ok(CB.translate('Summary!B4*2', { rowMap: {}, rowOk: () => true, colMap: {}, outColSrc: {}, outRowSrc: {}, filled: () => false }) === null, 'a formula using another tab is not moved');
+    ok(CB.evaluate('SUM(A1:A2)+A3*2', { A1: { t: 'n', v: 1 }, A2: { t: 's', v: 'H' }, A3: { t: 'n', v: 4 } }, XLSX).v === 9, 'formulas are worked out the way Excel does (SUM skips text)');
+    ok(CB.evaluate('A1+A2', { A1: { t: 'n', v: 1 }, A2: { t: 's', v: 'H' } }, XLSX).err === true, 'text in a sum with + is an error, as in Excel');
+  }
   const PDFLib = require(path.join(__dirname, '..', 'vendor', 'pdf-lib.min.js'));
   Promise.resolve(HF.buildSitePdf(PDFLib, { site: 'North Wing', period: '4 Apr 2026 - 1 May 2026', checkedBy: 'MP', printedAt: '10 Dec 2026',
     people: [{ name: 'Tom Okafor', empNo: '200102', dates: 'Mon 20 - Fri 24 Apr', status: 'Checked 10 Dec 2026' }],

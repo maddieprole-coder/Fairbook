@@ -6,7 +6,7 @@
 <title>Payroll Check</title>
 <meta name="description" content="Drag in a monthly payroll workbook and check every formula, total, holiday and input before payroll runs. Files never leave your computer.">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%234f46e5'/%3E%3Cpath d='M9 16.5l4.5 4.5L23 11.5' stroke='white' stroke-width='3.2' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
-<link rel="stylesheet" href="styles.css?v=202612111005">
+<link rel="stylesheet" href="styles.css?v=202612111556">
 </head>
 <body>
 <header class="topbar">
@@ -21,6 +21,7 @@
     <a href="#check" data-page="check">Site checker</a>
     <a href="#report" data-page="report">Payroll report</a>
     <a href="#sick" data-page="sick">Sickness</a>
+    <a href="#combine" data-page="combine">Combine sheets</a>
   </nav>
   <nav class="top-actions">
     <button class="btn ghost" id="btnHistory" type="button"><svg viewBox="0 0 24 24" class="ico"><path d="M12 8v4l3 2M3.05 11a9 9 0 1 1 .5 4M3 4v5h5"/></svg>Sign-off history <span class="pill" id="histCount">0</span></button>
@@ -33,7 +34,7 @@
     <div class="drop-inner">
       <div class="drop-icon" aria-hidden="true"><svg viewBox="0 0 48 48"><path d="M14 34h-3a8 8 0 0 1-1-15.9A11 11 0 0 1 31.4 15 9 9 0 0 1 37 34h-3"/><path d="M24 22v16M18 28l6-6 6 6"/></svg></div>
       <h1 id="dropTitle">Drop this month's payroll workbook here</h1>
-      <p>or <button type="button" class="linkbtn" id="btnBrowse">choose files</button> &middot; .xlsx workbooks, plus holiday forms as PDF or Word &middot; several at once is fine</p>
+      <p>or <button type="button" class="linkbtn" id="btnBrowse">choose files</button> &middot; <span id="dropHint">.xlsx workbooks, plus holiday forms as PDF or Word &middot; several at once is fine</span></p>
       <p class="privacy"><svg viewBox="0 0 24 24" class="ico sm"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>Checked inside your browser. Files and passwords are never uploaded.</p>
       <input type="file" id="fileInput" accept=".xlsx,.xlsm,.xls,.xlsb,.pdf,.docx,.doc,.jpg,.jpeg,.png" multiple hidden>
       <input type="file" id="formInput" accept=".pdf,.docx,.doc,.jpg,.jpeg,.png,.txt" multiple hidden>
@@ -49,6 +50,15 @@
         <li><b>Pay due</b> should match the report's <b>Pre-Tax Payment</b>.</li>
         <li><b>SSP days</b> and <b>ML / PL days</b> (maternity / paternity) show who should have a figure in the report's SSP or Parental Payments column.</li>
         <li>Anyone with an error on the sheet is shaded red. Use the <a href="#check">Site checker</a> to fix it.</li>
+      </ul>
+    </div>
+    <div class="report-intro" id="combineIntro" hidden>
+      <h2>Combine sheets</h2>
+      <p>Drop in all the site payroll workbooks at once (password-protected ones too). You get one workbook with every site's block from its Client tab, one under another: the site name, the header, everyone on that site and the site total.</p>
+      <ul>
+        <li><b>No figure changes.</b> Every cell is copied exactly as it is. Formulas move with their rows, and each one is worked out again to make sure it gives the same figure as before. If one would not, that cell keeps its figure instead, and you are told which.</li>
+        <li>Each workbook also gets a quick check, so you can see which ones still have errors before you send it.</li>
+        <li>Nothing is uploaded. It is all done in your browser.</li>
       </ul>
     </div>
     <p class="samples">No workbook to hand? Try a demo:
@@ -120,11 +130,12 @@
 
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-<script src="vendor/xlsx.full.min.js?v=202612111005"></script>
-<script src="decrypt.js?v=202612111005"></script>
-<script src="forms.js?v=202612111005"></script>
-<script src="checker.js?v=202612111005"></script>
-<script src="app.js?v=202612111005"></script>
+<script src="vendor/xlsx.full.min.js?v=202612111556"></script>
+<script src="decrypt.js?v=202612111556"></script>
+<script src="forms.js?v=202612111556"></script>
+<script src="combine.js?v=202612111556"></script>
+<script src="checker.js?v=202612111556"></script>
+<script src="app.js?v=202612111556"></script>
 <script>
   // If something did not load, say so on the page instead of failing silently
   (function () {

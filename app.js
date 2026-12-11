@@ -2,7 +2,7 @@
 (function () {
   'use strict';
   var VERSION = (function () { var s = document.currentScript && document.currentScript.src || ''; var m = s.match(/[?&]v=([^&#]+)/); return m ? m[1] : ''; })();
-  var PC = window.PayrollChecker, XLSX = window.XLSX, DEC = window.OfficeDecrypt;
+  var PC = window.PayrollChecker, XLSX = window.XLSX, DEC = window.OfficeDecrypt, CB = window.Combine;
   var money = PC.money, hrs = PC.hrs;
   var $ = function (s, el) { return (el || document).querySelector(s); };
   var $$ = function (s, el) { return Array.prototype.slice.call((el || document).querySelectorAll(s)); };
@@ -27,18 +27,22 @@
   // Two pages share this app: the site-by-site checker (#check, the default) and the payroll report (#report).
   // Each page keeps its own files.
   var state = { files: [], forms: [], activeBy: {}, page: pageFromHash(), cfg: loadCfg(), sessionPassword: null };
-  function pageFromHash() { return /^#report/i.test(location.hash) ? 'report' : /^#sick/i.test(location.hash) ? 'sick' : 'check'; }
+  function pageFromHash() { return /^#report/i.test(location.hash) ? 'report' : /^#sick/i.test(location.hash) ? 'sick' : /^#combine/i.test(location.hash) ? 'combine' : 'check'; }
   function pageFiles() { return state.files.filter(function (f) { return f.page === state.page; }); }
   Object.defineProperty(state, 'active', { get: function () { return state.activeBy[state.page] || null; }, set: function (v) { state.activeBy[state.page] = v; } });
   function applyPage() {
-    var rep = state.page === 'report', sick = state.page === 'sick';
+    var rep = state.page === 'report', sick = state.page === 'sick', comb = state.page === 'combine';
     document.body.classList.toggle('page-sick', sick);
+    document.body.classList.toggle('page-combine', comb);
     document.body.classList.toggle('page-report', rep);
     $$('[data-page]').forEach(function (a) { var on = a.dataset.page === state.page; a.classList.toggle('on', on); if (on) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
     $('#dropTitle').textContent = rep ? 'Drop the summary sheet here' : "Drop this month's payroll workbook and holiday forms here";
     $('.brand-sub').textContent = rep ? 'Payroll report: expected pay per person to compare with the payroll software' : 'Pre-payroll checks for the Client & Summary tabs';
-    $('#checkIntro').hidden = rep; $('#reportIntro').hidden = !rep;
-    document.title = rep ? 'Payroll report \u00b7 Payroll Check' : sick ? 'Sickness to send \u00b7 Payroll Check' : 'Payroll Check';
+    $('#checkIntro').hidden = rep || comb; $('#reportIntro').hidden = !rep; $('#combineIntro').hidden = !comb;
+    $('.samples').hidden = comb;
+    $('#dropHint').textContent = comb ? '.xlsx workbooks \u00b7 drop all of them at once' : '.xlsx workbooks, plus holiday forms as PDF or Word \u00b7 several at once is fine';
+    if (comb) { $('#dropTitle').textContent = 'Drop all the site payroll workbooks here'; $('.brand-sub').textContent = 'One sheet made from the Client tab of every site workbook'; }
+    document.title = rep ? 'Payroll report \u00b7 Payroll Check' : sick ? 'Sickness to send \u00b7 Payroll Check' : comb ? 'Combine sheets \u00b7 Payroll Check' : 'Payroll Check';
     if (sick) $('.brand-sub').textContent = 'Sickness to send to payroll, from every workbook checked this period';
     render();
   }
@@ -85,16 +89,19 @@
   function handleFiles(list) {
     var forms = [];
     Array.prototype.forEach.call(list || [], function (f) {
+      if (state.page === 'combine' && !/\.(xlsx|xlsm|xls|xlsb)$/i.test(f.name)) { toast(f.name + ' is not an Excel workbook'); return; }
       if (FORM_RE.test(f.name) && !/\.(xlsx|xlsm|xls|xlsb)$/i.test(f.name)) { forms.push(f); return; }
       if (!/\.(xlsx|xlsm|xls|xlsb)$/i.test(f.name)) { toast(f.name + ' is not an Excel workbook or a holiday form'); return; }
-      readFile(f).then(function (buf) { addBuffer(f.name, buf, f.lastModified); }, function () { toast('Could not read ' + f.name); });
+      var order = ++dropSeq; // keep the order the files were dropped in, whichever is read first
+      readFile(f).then(function (buf) { addBuffer(f.name, buf, f.lastModified, order); }, function () { toast('Could not read ' + f.name); });
     });
     if (forms.length) addForms(forms);
   }
 
   var pwQueue = Promise.resolve();
-  function addBuffer(name, buf, modified) {
-    var entry = { id: 'f' + (++seq), page: state.page, name: name, modified: modified, status: 'loading', ui: { tab: state.page === 'check' && state.forms.length ? 'holiday' : 'issues', sev: 'all', cat: 'all', q: '', sheet: null } };
+  var dropSeq = 0;
+  function addBuffer(name, buf, modified, order) {
+    var entry = { id: 'f' + (++seq), order: order || ++dropSeq, page: state.page, name: name, modified: modified, status: 'loading', ui: { tab: state.page === 'check' && state.forms.length ? 'holiday' : 'issues', sev: 'all', cat: 'all', q: '', sheet: null } };
     state.files.push(entry);
     state.active = entry.id;
     render();
@@ -108,7 +115,8 @@
     } else open = Promise.resolve(bytes);
     open.then(function (plain) {
       if (!plain) { removeFile(entry.id); return; }
-      entry.wb = XLSX.read(plain, { type: 'array', cellFormula: true, cellDates: true, cellNF: false, cellStyles: false });
+      // the combine page keeps number formats so the combined sheet shows figures the same way
+      entry.wb = XLSX.read(plain, { type: 'array', cellFormula: true, cellDates: true, cellNF: entry.page === 'combine', cellStyles: false });
       runEntry(entry);
     }).catch(function (err) {
       entry.status = 'error';
@@ -121,7 +129,7 @@
     try {
       entry.result = PC.runChecks(XLSX, entry.wb, state.cfg, { fileName: entry.name, modified: entry.modified });
       entry.status = 'done'; entry._book = null;
-      recordSick(entry);
+      if (entry.page !== 'combine') recordSick(entry);
       if (entry.page === 'check') autoTickAll();
       if (!entry.ui.sheet) entry.ui.sheet = entry.result.clientName;
     } catch (e) {
@@ -179,6 +187,7 @@
   function render() {
     if (state.page === 'sick') { renderSick($('#results')); return; }
     drop.hidden = false;
+    if (state.page === 'combine') { renderCombine($('#results')); return; }
     var files = pageFiles(), any = files.length > 0;
     $('#empty').hidden = any;
     drop.classList.toggle('compact', any);
@@ -551,13 +560,16 @@
     return new Promise(function (res, rej) {
       var s = document.createElement('script');
       s.src = inline ? URL.createObjectURL(new Blob([inline.textContent], { type: 'text/javascript' })) : src + (VERSION ? '?v=' + VERSION : '');
-      s.onload = res; s.onerror = function () { rej(new Error('Could not load the PDF reader (' + src + ')')); };
+      s.onload = res; s.onerror = function () { rej(new Error('Could not load ' + src)); };
       document.head.appendChild(s);
     });
   }
   function lib(name) {
     if (!libPromises[name]) {
-      libPromises[name] = name === 'docx'
+      libPromises[name] = name === 'xlsxstyle'
+        // writes the combined workbook with colours and borders (a copy of SheetJS that can save styles)
+        ? loadScript('vendor/xlsx-style/xlsx-style.min.js').then(function () { return window.XLSXStyle; })
+        : name === 'docx'
         // Word forms are drawn as they look in Word: docx-preview lays them out, html2canvas takes a picture of each page
         ? loadScript('vendor/docx/jszip.min.js').then(function () { return loadScript('vendor/docx/docx-preview.min.js'); }).then(function () { return loadScript('vendor/docx/html2canvas.min.js'); }).then(function () { return window.docx; })
         : name === 'pdfjs'
@@ -1049,6 +1061,85 @@
     var range = sp.first === sp.last ? f(sp.first, true) : f(sp.first, new Date(sp.first).getUTCMonth() !== new Date(sp.last).getUTCMonth()) + ' – ' + f(sp.last, true);
     return range + ' (' + sp.cal + ' calendar day' + (sp.cal === 1 ? '' : 's') + ')';
   }
+  // ---------- combine sheets (#combine) ----------
+  // Every site workbook's Client tab, stacked into one sheet. Figures are copied exactly; see combine.js.
+  function combineFiles() { return state.files.filter(function (f) { return f.page === 'combine'; }).sort(function (a, b) { return a.order - b.order; }); }
+  function combineResult() {
+    var files = combineFiles().filter(function (f) { return f.status === 'done' && f.wb; });
+    var key = files.map(function (f) { return f.id; }).join(',');
+    if (state.combineKey !== key) {
+      state.combineKey = key;
+      state.combine = files.length ? CB.build(XLSX, files.map(function (f) { return { name: f.name, wb: f.wb }; })) : null;
+    }
+    return state.combine;
+  }
+  function combineName(files) {
+    var p = null, dates = null;
+    files.forEach(function (f) {
+      var m = String(f.name).match(/(?:^|[^a-z])(?:period|p)[\s_\-]*(\d{1,2})(?!\d)/i); if (m && !p) p = m[1];
+      var d = String(f.name).match(/(\d{1,2}\s*[A-Za-z]{3,9}\s*[-–]\s*\d{1,2}\s*[A-Za-z]{3,9})/); if (d && !dates) dates = d[1].replace(/\s+/g, '');
+    });
+    return 'Combined payroll' + (p ? ' Period ' + p : '') + (dates ? ' ' + dates : '') + '.xlsx';
+  }
+  function cbMoney(v) { return v == null ? '' : '£' + Number(v).toLocaleString('en-GB', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
+  function renderCombine(out) {
+    var files = combineFiles();
+    $('#fileTabs').hidden = true;
+    $('#empty').hidden = files.length > 0;
+    drop.classList.toggle('compact', files.length > 0);
+    if (!files.length) { out.innerHTML = ''; return; }
+    var busy = files.filter(function (f) { return f.status === 'loading'; }).length;
+    var C = combineResult(), blocks = C ? C.blocks : [];
+    var totPay = 0, totPeople = 0;
+    blocks.forEach(function (b) { totPay += b.pay || 0; totPeople += b.people; });
+    var rows = files.map(function (f, i) {
+      var bl = blocks.filter(function (b) { return b.file === f.name; });
+      var err = f.status === 'error' ? '<span class="sev err">' + esc(f.error) + '</span>' : f.status === 'loading' ? '<span class="muted">' + (f.encrypted ? 'Waiting for the password…' : 'Reading…') + '</span>' : '';
+      var checks = f.result ? (f.result.errorCount ? '<span class="sev err" title="Open it on the Site checker to see them">' + f.result.errorCount + ' error' + (f.result.errorCount === 1 ? '' : 's') + '</span>' : '<span class="sev ok">No errors</span>') : '';
+      return '<tr><td class="cb-move no-print"><button class="iconbtn" type="button" data-cbup="' + f.id + '"' + (i ? '' : ' disabled') + ' aria-label="Move up">↑</button><button class="iconbtn" type="button" data-cbdown="' + f.id + '"' + (i < files.length - 1 ? '' : ' disabled') + ' aria-label="Move down">↓</button></td>' +
+        '<td><b>' + esc(f.name) + '</b>' + (err ? '<div>' + err + '</div>' : '') + '</td>' +
+        '<td>' + bl.map(function (b) { return '<div>' + esc(b.title) + ' <span class="muted small">' + b.people + ' ' + (b.people === 1 ? 'person' : 'people') + '</span></div>'; }).join('') + '</td>' +
+        '<td class="num">' + bl.map(function (b) { return '<div>' + cbMoney(b.pay) + '</div>'; }).join('') + '</td>' +
+        '<td>' + checks + '</td>' +
+        '<td class="no-print"><button class="iconbtn" type="button" data-cbdel="' + f.id + '" aria-label="Remove ' + esc(f.name) + '">&times;</button></td></tr>';
+    }).join('');
+    var st = C ? C.stats : null;
+    out.innerHTML = '<div class="card combine">' +
+      '<div class="sick-head"><div><h2>Combined sheet</h2><div class="muted">' + files.length + ' workbook' + (files.length === 1 ? '' : 's') + ' &middot; ' + blocks.length + ' site block' + (blocks.length === 1 ? '' : 's') + ' &middot; ' + totPeople + ' people rows &middot; ' + cbMoney(totPay) + ' in total (BASIC + HOL + MEMO)</div></div>' +
+        '<span class="grow"></span><button class="btn primary" type="button" data-act="cbdl"' + (busy || !blocks.length ? ' disabled' : '') + '>Download combined workbook</button></div>' +
+      (st ? '<div class="cb-proof ' + (st.kept ? 'warn' : 'ok') + '">' + (st.kept ? '⚠' : '✓') + ' Every figure is copied exactly as it is in the site workbooks: ' + st.cells.toLocaleString('en-GB') + ' cells. ' +
+        st.formulas.toLocaleString('en-GB') + ' formulas were moved to their new rows, and each one was worked out again and gives the same figure as before.' +
+        (st.kept ? ' <b>' + st.kept + ' cell' + (st.kept === 1 ? '' : 's') + ' kept the figure without the formula</b> (listed below).' : '') + '</div>' : '') +
+      (C && C.notes.length ? '<ul class="notes">' + C.notes.map(function (n) { return '<li>' + esc(n) + '</li>'; }).join('') + '</ul>' : '') +
+      '<div class="table-wrap"><table class="tbl"><thead><tr><th class="no-print">Order</th><th>Workbook</th><th>Sites in it</th><th class="num">Total £</th><th>Site checker</th><th class="no-print"></th></tr></thead><tbody>' + rows + '</tbody></table></div>' +
+      (st && st.kept ? '<details class="cb-kept"><summary>Cells that kept their figure (' + st.kept + ')</summary><table class="tbl"><thead><tr><th>Workbook</th><th>Cell</th><th>Formula there</th><th>In the combined sheet</th><th>Why</th></tr></thead><tbody>' +
+        st.keptCells.map(function (k) { return '<tr><td>' + esc(k.file) + '</td><td><code>' + esc(k.sheet + '!' + k.cell) + '</code></td><td><code>=' + esc(k.formula) + '</code></td><td><code>' + esc(k.to) + '</code></td><td class="small">' + (k.differs ? 'The figure shown does not match what its formula gives now' : /#REF!/i.test(k.formula) ? 'Broken reference (#REF!)' : 'Uses a cell or tab that is not copied') + '</td></tr>'; }).join('') +
+        '</tbody></table></details>' : '') +
+      '<p class="muted small">Blocks appear in the order of the list. Use the arrows to change it. Totals are read from each site\'s own total row.</p>' +
+      '</div>';
+    $$('[data-cbdel]', out).forEach(function (b) { b.addEventListener('click', function () { removeFile(b.dataset.cbdel); }); });
+    $$('[data-cbup],[data-cbdown]', out).forEach(function (b) {
+      b.addEventListener('click', function () {
+        var id = b.dataset.cbup || b.dataset.cbdown, up = !!b.dataset.cbup;
+        var list = combineFiles(), i = list.map(function (f) { return f.id; }).indexOf(id), j = up ? i - 1 : i + 1;
+        if (j < 0 || j >= list.length) return;
+        var t = list[i].order; list[i].order = list[j].order; list[j].order = t;
+        render();
+      });
+    });
+    var dl = $('[data-act="cbdl"]', out);
+    if (dl) dl.addEventListener('click', function () {
+      dl.disabled = true; dl.textContent = 'Preparing…';
+      lib('xlsxstyle').then(function (XS) {
+        var buf = XS.write(C.wb, { type: 'array', bookType: 'xlsx' });
+        var a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
+        a.download = combineName(combineFiles()); document.body.appendChild(a); a.click(); a.remove();
+        setTimeout(function () { URL.revokeObjectURL(a.href); }, 5000);
+      }).catch(function (e) { toast('Could not make the workbook: ' + e.message); })
+        .then(function () { dl.disabled = false; dl.textContent = 'Download combined workbook'; });
+    });
+  }
+
   function renderSick(out) {
     $('#empty').hidden = true; $('#fileTabs').hidden = true; drop.hidden = true;
     var ps = sickPeriods();
