@@ -759,6 +759,16 @@
     return issues;
   }
 
+  // what the reader found on a form, to show why it did not match
+  function whatWasRead(form) {
+    var t = form.text || '', bits = [];
+    var nm = t.match(/(?:employee\s*)?name\s*:?\s*\|?\s*([A-Za-z][A-Za-z' .\-]{2,40})/i);
+    if (nm && !/number|signature/i.test(nm[1])) bits.push('Name: ' + nm[1].trim());
+    var nos = (form.parsed ? form.parsed.empNos : []).filter(function (n) { return !/^(19|20)\d\d$/.test(n); });
+    if (nos.length) bits.push('Number: ' + nos.slice(0, 2).join(', '));
+    if (form.parsed && form.parsed.site) bits.push('Site: ' + form.parsed.site);
+    return bits.length ? 'Read on the form: ' + bits.join(' · ') : 'No name or number could be read';
+  }
   function statusChip(ev) {
     return ({
       match: '<span class="sev ok">Matches · ticked</span>', differ: '<span class="sev error">Dates differ</span>', noH: '<span class="sev error">No H on sheet</span>',
@@ -834,9 +844,13 @@
       (unreadable.length ? '<h4 class="fc-sub">Could not be read: choose who each one is for</h4><div class="table-wrap"><table class="tbl"><tbody>' + unreadable.map(function (form) {
           return '<tr class="rowwarn"><td>' + (form.url ? '<a href="' + form.url + '" target="_blank" rel="noopener">' + esc(form.fileName) + '</a>' : esc(form.fileName)) + '</td><td class="small">' + esc(form.error || '') + '</td><td>' + personSelect(form, checkBooks(), '') + '</td><td><button class="iconbtn" type="button" data-fdel="' + form.id + '" aria-label="Remove">&times;</button></td></tr>';
         }).join('') + '</tbody></table></div>' : '') +
-      (elsewhere.length ? '<details class="fc-other"><summary>' + elsewhere.length + ' form' + (elsewhere.length > 1 ? 's are' : ' is') + ' for other sites (not in this workbook)</summary><ul>' + elsewhere.map(function (form) {
-          return '<li>' + esc(form.fileName) + (form.parsed.site ? ' · ' + esc(form.parsed.site) : '') + ' <button class="linkbtn" type="button" data-fdel="' + form.id + '">remove</button></li>';
-        }).join('') + '</ul><p class="muted small">Drop the workbook for that site as well and they are matched to it.</p></details>' : '') +
+      (elsewhere.length ? '<h4 class="fc-sub">Not matched to anyone: choose who each one is for</h4>' +
+        '<p class="muted small" style="margin:0 0 6px">The name and number on these forms did not match anyone on the loaded workbook' + (checkBooks().length > 1 ? 's' : '') + '. If a form is for another site, drop that site\'s workbook too and it is matched by itself.</p>' +
+        '<div class="table-wrap"><table class="tbl"><tbody>' + elsewhere.map(function (form) {
+          return '<tr class="rowwarn"><td>' + (form.url ? '<a href="' + form.url + '" target="_blank" rel="noopener">' + esc(form.fileName) + '</a>' : esc(form.fileName)) + '</td>' +
+            '<td class="small">' + esc(whatWasRead(form)) + '</td><td>' + personSelect(form, checkBooks(), '') + '</td>' +
+            '<td><button class="iconbtn" type="button" data-fdel="' + form.id + '" aria-label="Remove ' + esc(form.fileName) + '">&times;</button></td></tr>';
+        }).join('') + '</tbody></table></div>' : '') +
       (evs.length - mine.length ? '<p class="muted small">' + (evs.length - mine.length) + ' form(s) for this site are for a different period, so they are left out.</p>' : '') +
       (state.forms.length ? '<p class="muted small" style="margin:6px 0 0">Forms are kept only while this page is open. Ticks are remembered.</p>' : '') +
       '</div>';
