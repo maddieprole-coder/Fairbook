@@ -172,16 +172,40 @@
     return cellText(c);
   }
 
-  // ---------- styles ----------
-  var FILL = { title: 'C5E0B3', head: 'CCCCFF', day: 'FFFFCC', rate: 'DBE5F1', money: 'E2EFD9', total: 'C5E0B3' };
+  // ---------- styles (copied from the layout of the combined payroll sheet) ----------
   var HOURS_FMT = '0.00', MONEY_FMT = '"£"#,##0.00';
-  var thin = { style: 'thin', color: { rgb: 'BFBFBF' } };
-  var BORDER = { top: thin, bottom: thin, left: thin, right: thin };
-  function style(fill, bold, fmt, wrap) {
-    var s = { border: BORDER, font: { name: 'Calibri', sz: 10, bold: !!bold } };
-    if (fill) s.fill = { patternType: 'solid', fgColor: { rgb: fill } };
-    if (fmt) s.numFmt = fmt;
-    if (wrap) s.alignment = { wrapText: true, vertical: 'center', horizontal: 'center' };
+  var grey = { style: 'thin', color: { rgb: '7F7F7F' } };
+  var BOX = { top: grey, bottom: grey, left: grey, right: grey };
+  var ROW_H = { title: 26, head: 36, data: 14.25, total: 26 };
+  function solid(rgb) { return { patternType: 'solid', fgColor: { rgb: rgb }, bgColor: { rgb: rgb } }; }
+  // the look of one cell: kind is title | head | data | total, oc the output column
+  function styleFor(kind, oc) {
+    var money = MONEY_COLS.indexOf(oc) >= 0 && oc !== OUT.allPay, rate = RATE_COLS.indexOf(oc) >= 0;
+    var s = { border: BOX };
+    if (kind === 'title' || (kind === 'total' && oc < 6)) {
+      s.font = { name: 'Calibri', sz: 20, bold: true, color: { rgb: '000000' } };
+      s.fill = solid('C5E0B3'); s.alignment = { vertical: 'center' };
+      // the name runs across the first cells, so no lines between them
+      s.border = { top: grey, bottom: grey, left: oc === 0 ? grey : undefined, right: (kind === 'title' ? oc === OUT.last : oc === 5) ? grey : undefined };
+      return s;
+    }
+    if (kind === 'total') {
+      s.font = { name: 'Calibri', sz: 11, bold: true, color: { rgb: '000000' } };
+      s.fill = solid('C5E0B3'); s.numFmt = HOURS_FMT; s.alignment = { horizontal: 'right', vertical: 'center' };
+      return s;
+    }
+    if (kind === 'head') {
+      var red = rate || oc === OUT.holPay || oc === OUT.memo;
+      s.font = { name: 'Arial', sz: oc < 6 ? 11 : 9, bold: true, color: { rgb: red ? 'FF0000' : '000000' } };
+      s.fill = solid(rate ? 'DBE5F1' : oc === OUT.red ? 'FFFF00' : (OUT.wkTotal.indexOf(oc) >= 0 || oc === OUT.grand) ? 'E2EFD9' : 'CCCCFF');
+      s.alignment = { horizontal: 'center', vertical: 'center', wrapText: true };
+      return s;
+    }
+    s.font = { name: 'Calibri', sz: 11, color: { rgb: '000000' } };
+    var fill = oc === 0 ? 'D9E2F3' : DAY_COLS[oc] ? 'FFFFCC' : rate ? 'DBE5F1' : (OUT.wkTotal.indexOf(oc) >= 0 || oc === OUT.holPay || oc === OUT.grand) ? 'E2EFD9' : (oc === OUT.holHours || oc === OUT.memo || oc === OUT.red) ? 'FBE4D5' : null;
+    if (fill) s.fill = solid(fill);
+    if (oc === 0 || oc >= 6) s.alignment = { horizontal: 'right' };
+    if (oc >= 6) s.numFmt = money ? MONEY_FMT : HOURS_FMT;
     return s;
   }
 
@@ -320,7 +344,7 @@
   // Returns { wb, blocks, rows, notes, periods, stats }. Every figure is copied exactly as it is in the source.
   function build(XLSX, books, opts) {
     opts = opts || {};
-    var ws = {}, R = 0, notes = [], blockList = [], periodLabels = {}, stats = { cells: 0, formulas: 0, verified: 0, kept: 0, keptCells: [] };
+    var rowH = {}, ws = {}, R = 0, notes = [], blockList = [], periodLabels = {}, stats = { cells: 0, formulas: 0, verified: 0, kept: 0, keptCells: [] };
     var put = function (r, c, cell) { ws[XLSX.utils.encode_cell({ r: r, c: c })] = cell; };
     books.forEach(function (bk) {
       var info = readBook(XLSX, bk.wb, bk.sheet);
@@ -347,15 +371,16 @@
       blocks.forEach(function (b) {
         var title = b.title || cellText(g(b.rows[0], b.map.id[4])) || bk.name.replace(/\.[^.]+$/, '');
         var rec = { file: bk.name, title: title, people: 0, rows: b.rows.length, pay: null, hours: null };
-        put(b.outTitle, 0, { t: 's', v: title, s: style(FILL.title, true) });
-        for (var c = 1; c <= OUT.last; c++) put(b.outTitle, c, { t: 'z', s: style(FILL.title) });
+        put(b.outTitle, 0, { t: 's', v: title, s: styleFor('title', 0) });
+        for (var c = 1; c <= OUT.last; c++) put(b.outTitle, c, { t: 'z', s: styleFor('title', c) });
+        rowH[b.outTitle] = ROW_H.title; rowH[b.outHeader] = ROW_H.head;
         var hdr = ID.slice();
         for (var w = 0; w < 4; w++) {
           b.map.weeks[w].days.forEach(function (dc, i) { hdr[OUT.days[w][i]] = dayLabel(g(b.headerRow, dc)) || ['Sat', 'Sun', 'Mon', 'Tues', 'Wed', 'Thurs', 'Fri'][i]; });
           hdr[OUT.wkHours[w]] = 'BASIC WK ' + (w + 1) + ' HOURS'; hdr[OUT.wkRate[w]] = 'BASIC WK ' + (w + 1) + ' RATE £'; hdr[OUT.wkTotal[w]] = 'BASIC WK ' + (w + 1) + ' TOTAL £';
         }
         TAIL.forEach(function (t, i) { hdr[OUT.holHours + i] = t; });
-        hdr.forEach(function (t, c2) { put(b.outHeader, c2, { t: 's', v: t, s: style(FILL.head, true, null, true) }); });
+        hdr.forEach(function (t, c2) { put(b.outHeader, c2, { t: 's', v: t, s: styleFor('head', c2) }); });
         var outColSrc = {}; Object.keys(b.cm).forEach(function (sc) { outColSrc[b.cm[sc]] = +sc; });
         var ctx = {
           rowMap: rowMap, colMap: b.cm, outColSrc: outColSrc, outRowSrc: outRowSrc,
@@ -364,17 +389,18 @@
         };
         b.rows.concat(b.totalRow != null ? [b.totalRow] : []).forEach(function (sr) {
           var isTotal = sr === b.totalRow, orow = rowMap[sr];
+          rowH[orow] = isTotal ? ROW_H.total : ROW_H.data;
           if (!isTotal && (cellText(g(sr, b.map.id[1])) || cellText(g(sr, b.map.id[2])) || cellText(g(sr, b.map.id[3])))) rec.people++;
           for (var oc = 0; oc <= OUT.last; oc++) {
-            var fill = isTotal ? FILL.total : DAY_COLS[oc] ? FILL.day : RATE_COLS.indexOf(oc) >= 0 ? FILL.rate : (OUT.wkTotal.indexOf(oc) >= 0 || oc === OUT.holPay || oc === OUT.grand) ? FILL.money : null;
-            var fmt = MONEY_COLS.indexOf(oc) >= 0 ? MONEY_FMT : (DAY_COLS[oc] || HOURS_COLS.indexOf(oc) >= 0) ? HOURS_FMT : null;
+            var look = styleFor(isTotal ? 'total' : 'data', oc), fmt = look.numFmt;
             var sc = outColSrc[oc], x = sc == null ? null : g(sr, sc);
-            if (!x || (x.v == null && !x.f)) { put(orow, oc, { t: 'z', s: style(fill, isTotal, fmt) }); continue; }
+            if (!x || (x.v == null && !x.f)) { put(orow, oc, { t: 'z', s: look }); continue; }
             var cell = { t: x.t, v: x.v };
             if (x.v instanceof Date) cell.t = 'd';
             if (x.t === 'e') cell.w = x.w;
-            var z = x.z && x.z !== 'General' ? x.z : (cell.t === 'd' ? 'dd/mm/yyyy' : fmt);
-            cell.s = style(fill, isTotal || oc === OUT.grand, z);
+            // shown with the combined sheet's formats (the value itself is untouched); dates keep a date format
+            var z = cell.t === 'd' ? (x.z && x.z !== 'General' ? x.z : 'dd/mm/yyyy') : fmt;
+            cell.s = z && z !== fmt ? Object.assign({}, look, { numFmt: z }) : look;
             if (z) cell.z = z;
             stats.cells++;
             if (x.f) {
@@ -405,8 +431,9 @@
     });
     if (stats.kept) notes.push(stats.kept + ' formula' + (stats.kept === 1 ? '' : 's') + ' could not be moved without risk of a different answer (a broken #REF!, another tab, a cell not copied, or a figure that does not match its own formula), so ' + (stats.kept === 1 ? 'that cell keeps its' : 'those cells keep their') + ' figure from the site workbook.');
     ws['!ref'] = 'A1:' + colName(OUT.last) + Math.max(1, R);
-    var cols = []; for (var c5 = 0; c5 <= OUT.last; c5++) cols.push({ wch: c5 < 6 ? [11, 9, 16, 18, 16, 22][c5] : 10 });
+    var cols = []; for (var c5 = 0; c5 <= OUT.last; c5++) cols.push({ wch: 7.63 });
     ws['!cols'] = cols;
+    ws['!rows'] = []; for (var r5 = 0; r5 < R; r5++) ws['!rows'].push({ hpt: rowH[r5] || ROW_H.data });
     var wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, ws, opts.sheetName || 'Sheet1');
     var periods = Object.keys(periodLabels).map(function (k) { return { label: k, files: periodLabels[k] }; });

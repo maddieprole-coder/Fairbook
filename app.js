@@ -1131,7 +1131,7 @@
     if (dl) dl.addEventListener('click', function () {
       dl.disabled = true; dl.textContent = 'Preparing…';
       lib('xlsxstyle').then(function (XS) {
-        var buf = XS.write(C.wb, { type: 'array', bookType: 'xlsx' });
+        var buf = XS.write(C.wb, { type: 'array', bookType: 'xlsx', sheetStubs: true }); // empty cells keep their colour and borders
         var a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
         a.download = combineName(combineFiles()); document.body.appendChild(a); a.click(); a.remove();
         setTimeout(function () { URL.revokeObjectURL(a.href); }, 5000);
