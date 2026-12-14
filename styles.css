@@ -338,3 +338,11 @@ table.grid { border-collapse: separate; border-spacing: 0; font-size: 12px; font
 .cb-move .iconbtn[disabled] { opacity: .3; cursor: default; }
 .cb-kept { margin: 12px 0; }
 .cb-kept summary { cursor: pointer; font-weight: 600; margin-bottom: 8px; }
+
+/* payroll report laid out like the payroll software's report */
+.tbl.pr-sw { font-family: Arial, Helvetica, sans-serif; font-size: 12.5px; }
+.tbl.pr-sw th { background: var(--surface); color: var(--ink); vertical-align: bottom; line-height: 1.15; border-bottom: 1px solid var(--ink); }
+.tbl.pr-sw td { border-bottom: 0; padding-top: 4px; padding-bottom: 4px; }
+.tbl.pr-sw .pr-plus, .tbl.pr-sw .pr-days { color: var(--muted); font-size: 11px; font-style: italic; }
+.pr-key { margin: 10px 0 0; }
+@media print { .tbl.pr-sw th { background: none; } .tbl.pr-sw .due { background: none; } }

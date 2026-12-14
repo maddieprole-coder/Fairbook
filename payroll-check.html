@@ -348,6 +348,14 @@ table.grid { border-collapse: separate; border-spacing: 0; font-size: 12px; font
 .cb-kept { margin: 12px 0; }
 .cb-kept summary { cursor: pointer; font-weight: 600; margin-bottom: 8px; }
 
+/* payroll report laid out like the payroll software's report */
+.tbl.pr-sw { font-family: Arial, Helvetica, sans-serif; font-size: 12.5px; }
+.tbl.pr-sw th { background: var(--surface); color: var(--ink); vertical-align: bottom; line-height: 1.15; border-bottom: 1px solid var(--ink); }
+.tbl.pr-sw td { border-bottom: 0; padding-top: 4px; padding-bottom: 4px; }
+.tbl.pr-sw .pr-plus, .tbl.pr-sw .pr-days { color: var(--muted); font-size: 11px; font-style: italic; }
+.pr-key { margin: 10px 0 0; }
+@media print { .tbl.pr-sw th { background: none; } .tbl.pr-sw .due { background: none; } }
+
 </style>
 </head>
 <body>
@@ -3022,8 +3030,14 @@ var XLSX={};function make_xlsx_lib(a){a.version="0.18.5",a.style_version="1.2.0"
       var x = by[k];
       if (!x) { x = by[k] = { empNo: e.empNo, name: payName(e), full: e.name, sort: (e.surname || e.name || '').toLowerCase(), r: e.r, fileIdx: files.indexOf(ff), rows: [], sites: [], files: [], hours: 0, pay: 0, holHours: 0, holPay: 0, memo: 0, red: 0, gross: 0, sDays: 0, mlDays: 0, plDays: 0, aDays: 0, leaver: false, errors: 0 }; list.push(x); }
       x.rows.push(ff.id + ':' + (e.r + 1)); if (x.sites.indexOf(e.site) < 0) x.sites.push(e.site); if (x.files.indexOf(ff.name) < 0) x.files.push(ff.name);
-      ['hours', 'pay', 'holHours', 'holPay', 'memo', 'red', 'gross', 'sDays', 'mlDays', 'plDays', 'aDays'].forEach(function (k2) { x[k2] += e[k2] || 0; });
+      ['hours', 'pay', 'holHours', 'holPay', 'memo', 'red', 'gross', 'mlDays', 'plDays', 'aDays'].forEach(function (k2) { x[k2] += e[k2] || 0; });
       if (e.leaver) x.leaver = true;
+      // a sick day on two rows (two jobs, or the same workbook dropped twice) is still one sick day
+      x.sickSeen = x.sickSeen || {};
+      var undated = (e.sDays || 0) - (e.sDates || []).length;
+      (e.sDates || []).forEach(function (d) { x.sickSeen[d.date ? new Date(d.date).toISOString().slice(0, 10) : d.cell] = 1; });
+      x.sDaysUndated = Math.max(x.sDaysUndated || 0, undated);
+      x.sDays = Object.keys(x.sickSeen).length + x.sDaysUndated;
     });
     R.issues.forEach(function (i) {
       if (i.sev !== 'error' || i.sheet !== R.clientName || i.r == null) return;
@@ -3039,6 +3053,26 @@ var XLSX={};function make_xlsx_lib(a){a.version="0.18.5",a.style_version="1.2.0"
     return list;
   }
   function n2(v) { return (Math.round((v || 0) * 100) / 100).toFixed(2); }
+  // The payroll software's report columns, in its order. The timesheet gives the pay; payroll works out the rest.
+  var SW_COLS = [
+    { k: 'ref', h: 'E&#39;ee<br>Ref' }, { k: 'name', h: 'Employee<br>Name' }, { k: 'total', h: 'Total<br>Gross', num: 1 }, { k: 'taxable', h: 'Taxable<br>Gross', num: 1 },
+    { k: 'pre', h: 'Pre-Tax<br>Payment', num: 1 }, { k: 'preDed', h: 'Pre-Tax<br>Ded&#39;n', num: 1 }, { k: 'loan', h: 'Student/<br>Postgrad<br>Loan', num: 1 },
+    { k: 'paye', h: 'PAYE', num: 1 }, { k: 'nic', h: 'Employee<br>NIC', num: 1 }, { k: 'pension', h: 'Employee<br>Pension*', num: 1 }, { k: 'ssp', h: 'SSP', num: 1 },
+    { k: 'parental', h: 'Parental<br>Payments', num: 1 }, { k: 'postPay', h: 'Post-Tax<br>Payment', num: 1 }, { k: 'postDed', h: 'Post-Tax<br>Ded&#39;n', num: 1 },
+    { k: 'bf', h: 'B/F', num: 1 }, { k: 'cf', h: 'C/F', num: 1 }, { k: 'net', h: 'Net<br>Pay', num: 1 }
+  ];
+  function swRow(x, plain) {
+    var extra = [];
+    if (x.sDays) extra.push('SSP'); if (x.mlDays || x.plDays) extra.push('parental');
+    var g = n2(x.gross), plus = extra.length ? (plain ? ' + ' + extra.join(' + ') : ' <span class="pr-plus">+ ' + extra.join(' + ') + '</span>') : '';
+    var days = function (n, what) { return n ? (plain ? n + ' ' + what : '<span class="pr-days">' + n + ' ' + what + '</span>') : null; };
+    var par = [x.mlDays ? x.mlDays + ' ML' : '', x.plDays ? x.plDays + ' PL' : ''].filter(Boolean).join(', ');
+    return {
+      ref: plain ? x.empNo : esc(x.empNo), name: plain ? x.name : esc(x.name),
+      total: plain && !plus ? +g : g + plus, taxable: plain && !plus ? +g : g + plus, pre: plain ? +g : '<b>' + g + '</b>',
+      ssp: days(x.sDays, 'day' + (x.sDays === 1 ? '' : 's') + ' sick'), parental: par ? (plain ? par + ' days' : '<span class="pr-days">' + par + ' days</span>') : null
+    };
+  }
   function panelPayroll(f, p, out) {
     var pk = function (x) { var d = x.result.dateRange; return d ? new Date(d.from).toISOString().slice(0, 10) + '_' + new Date(d.to).toISOString().slice(0, 10) : ''; };
     var mine = state.files.filter(function (x) { return x.page === f.page; });
@@ -3064,9 +3098,9 @@ var XLSX={};function make_xlsx_lib(a){a.version="0.18.5",a.style_version="1.2.0"
         '<label class="muted small">Order <select class="search" style="width:auto" data-act="prsort">' + [['emp', 'Employee number'], ['name', 'Surname'], ['sheet', 'Sheet order']].map(function (o) { return '<option value="' + o[0] + '"' + ((f.ui.prSort || 'emp') === o[0] ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select></label>' +
         '<span class="grow"></span><button class="btn" type="button" data-act="prxlsx">Download (Excel)</button><button class="btn primary" type="button" data-act="prprint">Print payroll report</button></div></div>' +
       '<div class="pr-doc"><div class="pr-head"><div><b>Expected pay from timesheet</b> &middot; compare with the payroll report</div><div class="muted small">' + esc(fileTxt) + (range ? ' &middot; ' + esc(range) : '') + (sites ? ' &middot; ' + esc(sites) : '') + ' &middot; printed ' + esc(fmtDateTime(Date.now())) + (errTotal ? ' &middot; <b class="bad-ink">' + errTotal + ' error(s) still to fix on the sheet</b>' : '') + '</div></div>' +
-      '<div class="table-wrap"><table class="tbl pr"><thead><tr><th class="no-print">Matches</th><th>Employee Name</th><th>Emp No</th><th class="num">Basic Hrs</th><th class="num">Basic Pay</th><th class="num">Hol Hrs</th><th class="num">Hol Pay</th><th class="num">Memo</th><th class="num">Redund.</th><th class="num due">Pay due<br><span class="small">= Pre-Tax Payment</span></th><th class="num">SSP days</th><th class="num">ML / PL days</th><th>Notes</th><th class="print-only">&#10003;</th></tr></thead><tbody>' +
+      '<div class="table-wrap"><table class="tbl pr pr-sw"><thead><tr><th class="no-print">Matches</th>' + SW_COLS.map(function (c) { return '<th class="' + (c.num ? 'num' : '') + (c.k === 'pre' ? ' due' : '') + '">' + c.h + '</th>'; }).join('') + '<th class="print-only">&#10003;</th></tr></thead><tbody>' +
       list.map(function (x) {
-        var key = x.empNo || x.full, on = !!fm.pr[key];
+        var key = x.empNo || x.full, on = !!fm.pr[key], v = swRow(x);
         var notes = [];
         if (x.files.length > 1) notes.push(x.files.length + ' workbooks');
         if (x.sites.length > 1) notes.push(x.sites.length + ' sites');
@@ -3074,13 +3108,13 @@ var XLSX={};function make_xlsx_lib(a){a.version="0.18.5",a.style_version="1.2.0"
         if (x.leaver) notes.push('Leaver');
         if (x.aDays) notes.push(x.aDays + ' A day' + (x.aDays > 1 ? 's' : ''));
         if (x.errors) notes.push(x.errors + ' error' + (x.errors > 1 ? 's' : '') + ' on sheet');
-        return '<tr class="' + (x.errors ? 'rowbad' : on ? 'rowok' : '') + '"><td class="no-print"><input type="checkbox" data-pk="' + esc(key) + '"' + (on ? ' checked' : '') + ' aria-label="Matches the payroll report"></td>' +
-          '<td title="' + esc(x.full + ' — ' + x.sites.join(', ')) + '">' + esc(x.name) + '</td><td>' + esc(x.empNo) + '</td>' +
-          '<td class="num">' + n2(x.hours) + '</td><td class="num">' + n2(x.pay) + '</td><td class="num">' + n2(x.holHours) + '</td><td class="num">' + n2(x.holPay) + '</td>' +
-          '<td class="num">' + n2(x.memo) + '</td><td class="num">' + n2(x.red) + '</td><td class="num due"><b>' + n2(x.gross) + '</b></td>' +
-          '<td class="num">' + (x.sDays || '') + '</td><td class="num">' + (x.mlDays || x.plDays ? (x.mlDays ? x.mlDays + ' ML' : '') + (x.mlDays && x.plDays ? ', ' : '') + (x.plDays ? x.plDays + ' PL' : '') : '') + '</td><td class="small">' + esc(notes.join(' · ')) + '</td><td class="print-only"><span class="tickbox"></span></td></tr>';
+        var tip = x.full + ' — ' + x.sites.join(', ') + '\nBasic ' + n2(x.hours) + ' hrs £' + n2(x.pay) + ' · Holiday ' + n2(x.holHours) + ' hrs £' + n2(x.holPay) + (x.memo ? ' · Memo £' + n2(x.memo) : '') + (x.red ? ' · Redundancy £' + n2(x.red) : '') + (notes.length ? '\n' + notes.join(' · ') : '');
+        return '<tr class="' + (x.errors ? 'rowbad' : on ? 'rowok' : '') + '" title="' + esc(tip) + '"><td class="no-print"><input type="checkbox" data-pk="' + esc(key) + '"' + (on ? ' checked' : '') + ' aria-label="Matches the payroll report"></td>' +
+          SW_COLS.map(function (c) { return '<td class="' + (c.num ? 'num' : '') + (c.k === 'pre' ? ' due' : '') + '">' + (v[c.k] == null ? '' : v[c.k]) + '</td>'; }).join('') +
+          '<td class="print-only"><span class="tickbox"></span></td></tr>';
       }).join('') +
-      '</tbody><tfoot><tr><td class="no-print"></td><td><b>Total (' + list.length + ' people)</b></td><td></td><td class="num">' + n2(tot.hours) + '</td><td class="num">' + n2(tot.pay) + '</td><td class="num">' + n2(tot.holHours) + '</td><td class="num">' + n2(tot.holPay) + '</td><td class="num">' + n2(tot.memo) + '</td><td class="num">' + n2(tot.red) + '</td><td class="num due"><b>' + n2(tot.gross) + '</b></td><td></td><td></td><td></td><td class="print-only"></td></tr></tfoot></table></div></div>';
+      '</tbody><tfoot><tr><td class="no-print"></td><td></td><td><b>Total (' + list.length + ')</b></td><td class="num">' + n2(tot.gross) + '</td><td class="num">' + n2(tot.gross) + '</td><td class="num due">' + n2(tot.gross) + '</td>' + SW_COLS.slice(5).map(function () { return '<td></td>'; }).join('') + '<td class="print-only"></td></tr></tfoot></table></div>' +
+      '<p class="muted small pr-key">Laid out like the payroll software\'s report. From the timesheet: <b>Pre-Tax Payment</b> (basic + holiday + memo + redundancy) and Total / Taxable Gross. Where someone has sick or maternity / paternity days, the SSP or Parental Payments column says so: payroll works out those amounts, so their gross will be higher by that much. Blank columns (tax, NIC, pension, net pay) come from the payroll software. Errors on the sheet are shaded red; hover a row for the hours and sites.</p></div>';
     $$('input[data-pk]', p).forEach(function (cb) { cb.addEventListener('change', function () { if (cb.checked) fm.pr[cb.dataset.pk] = true; else delete fm.pr[cb.dataset.pk]; savePr(); panelPayroll(f, p, out); }); });
     $$('[data-pall]', p).forEach(function (b) { b.addEventListener('click', function () { f.ui.prAll = b.dataset.pall === '1'; panelPayroll(f, p, out); }); });
     $('[data-act="prsort"]', p).addEventListener('change', function (e) { f.ui.prSort = e.target.value; panelPayroll(f, p, out); });
@@ -3093,9 +3127,15 @@ var XLSX={};function make_xlsx_lib(a){a.version="0.18.5",a.style_version="1.2.0"
       setTimeout(function () { if (document.body.classList.contains('print-payroll') && !window.matchMedia('print').matches) done(); }, 1000);
     });
     $('[data-act="prxlsx"]', p).addEventListener('click', function () {
-      var rows = [['Employee Name', 'Full name', 'Emp No', 'Sites', 'Basic Hrs', 'Basic Pay', 'Hol Hrs', 'Hol Pay', 'Memo', 'Redundancy', 'Pay due (= Pre-Tax Payment)', 'SSP days', 'ML days', 'PL days', 'Leaver', 'Errors on sheet', 'Matches report']]
-        .concat(list.map(function (x) { return [x.name, x.full, x.empNo, x.sites.join(', '), +n2(x.hours), +n2(x.pay), +n2(x.holHours), +n2(x.holPay), +n2(x.memo), +n2(x.red), +n2(x.gross), x.sDays, x.mlDays, x.plDays, x.leaver ? 'Yes' : '', x.errors, fm.pr[x.empNo || x.full] ? 'Yes' : '']; }))
-        .concat([['Total', '', '', '', +n2(tot.hours), +n2(tot.pay), +n2(tot.holHours), +n2(tot.holPay), +n2(tot.memo), +n2(tot.red), +n2(tot.gross)]]);
+      // the payroll software's columns first, then the timesheet detail behind them
+      var head = SW_COLS.map(function (c) { return c.h.replace(/<br>/g, ' ').replace(/&#39;/g, "'"); });
+      var rows = [head.concat(['', 'Full name', 'Sites', 'Basic Hrs', 'Basic Pay', 'Hol Hrs', 'Hol Pay', 'Memo', 'Redundancy', 'SSP days', 'ML days', 'PL days', 'Leaver', 'Errors on sheet', 'Matches report'])]
+        .concat(list.map(function (x) {
+          var v = swRow(x, true);
+          return SW_COLS.map(function (c) { return v[c.k] == null ? '' : v[c.k]; })
+            .concat(['', x.full, x.sites.join(', '), +n2(x.hours), +n2(x.pay), +n2(x.holHours), +n2(x.holPay), +n2(x.memo), +n2(x.red), x.sDays, x.mlDays, x.plDays, x.leaver ? 'Yes' : '', x.errors, fm.pr[x.empNo || x.full] ? 'Yes' : '']);
+        }))
+        .concat([['', 'Total', +n2(tot.gross), +n2(tot.gross), +n2(tot.gross)]]);
       var wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(rows), 'Payroll report');
       XLSX.writeFile(wb, 'Payroll report check - ' + (all ? 'all workbooks' : f.name.replace(/\.[^.]+$/, '')) + '.xlsx');
     });
