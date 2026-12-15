@@ -25,6 +25,8 @@
     maxDailyHours: 24,
     sickRunDays: 4,             // S on this many days in a row = SSP / fit note review
     sickNoteDays: 5,            // a sickness spell longer than this many calendar days needs a sick note
+    sspWeekly: 123.25,          // SSP weekly rate (GOV.UK, from 6 April 2026); SSP is this or 80% of average weekly earnings, whichever is lower
+    reportSkip: '',             // employee numbers left off the payroll report (paid separately)
     monthlyCount: 4,            // end-of-row monthly total columns
     overrideEmpNo: '',          // column letters, blank = automatic
     overrideName: '',
@@ -985,7 +987,85 @@
     return result;
   }
 
-  var api = { runChecks: runChecks, DEFAULT_CONFIG: DEFAULT_CONFIG, CATEGORIES: CATEGORIES, money: money, hrs: hrs };
+  // ---------- Statutory Sick Pay (GOV.UK rules for sickness from 6 April 2026) ----------
+  // SSP = the lower of the weekly rate (£123.25 in 2026/27) or 80% of average weekly earnings, paid from the
+  // first qualifying day (no waiting days, no lower earnings limit) for a period of incapacity for work (PIW):
+  // 4 or more days in a row off sick, counting rest days in between. Daily rate = weekly rate / qualifying
+  // days in the week (the days the person normally works). Up to 28 weeks.
+  // p: { sick: [iso], worked: { iso: earnings }, hol: { iso: earnings } }, opts: { weekly, from (iso of period start) }
+  function ssp(p, opts) {
+    opts = opts || {};
+    var weekly = Number(opts.weekly) || 123.25, DAY = 86400000;
+    var iso = function (t) { return new Date(t).toISOString().slice(0, 10); };
+    var sick = (p.sick || []).filter(Boolean).filter(function (d, i, a) { return a.indexOf(d) === i; }).sort();
+    var worked = p.worked || {}, hol = p.hol || {}, anyWorked = Object.keys(worked).length > 0;
+    var out = { weekly: weekly, qualDays: 0, piws: [], days: 0, amount: 0, awe: null, aweFrom: null, capped: false, notes: [] };
+    if (!sick.length) return out;
+    // qualifying days: the weekdays this person works (hours, holiday or sick on that weekday this period)
+    var wd = {}; Object.keys(worked).concat(Object.keys(hol), sick).forEach(function (d) { wd[new Date(d + 'T00:00:00Z').getUTCDay()] = 1; });
+    out.qualDays = Math.min(7, Object.keys(wd).length) || 5;
+    // spells of sickness: sick days with no worked day between them (rest days in between count)
+    var spells = [], cur = null;
+    sick.forEach(function (d) {
+      var t = Date.parse(d + 'T00:00:00Z'), join = false;
+      if (cur) {
+        var gap = (t - cur.last) / DAY;
+        join = anyWorked ? gap <= 7 : gap <= 3;
+        for (var u = cur.last + DAY; join && u < t; u += DAY) if (worked[iso(u)] != null) join = false;
+      }
+      if (join) { cur.last = t; cur.dates.push(d); } else { cur = { first: t, last: t, dates: [d] }; spells.push(cur); }
+    });
+    // average weekly earnings: GOV.UK uses the 8 weeks before the sickness; the timesheet only has this period,
+    // so use the weeks before the first PIW here, or else the weeks this period with no sickness
+    var earn = function (a, b) { var s = 0; Object.keys(worked).forEach(function (d) { if (d >= a && d < b) s += worked[d] || 0; }); Object.keys(hol).forEach(function (d) { if (d >= a && d < b) s += hol[d] || 0; }); return s; };
+    var piws = spells.filter(function (sp) { return Math.round((sp.last - sp.first) / DAY) + 1 >= 4; });
+    if (piws.length && opts.from && !opts.noEarnings) {
+      var start = iso(piws[0].first), weeks = Math.floor((piws[0].first - Date.parse(opts.from + 'T00:00:00Z')) / DAY / 7);
+      var before = weeks >= 1 ? earn(iso(piws[0].first - weeks * 7 * DAY), start) : 0;
+      if (before > 0) { out.awe = before / weeks; out.aweFrom = weeks + ' week' + (weeks > 1 ? 's' : '') + ' before ' + start; }
+      else {
+        // whole weeks of this period with no sick day
+        var tot = 0, n = 0, f0 = Date.parse(opts.from + 'T00:00:00Z');
+        for (var w = 0; w < 6; w++) {
+          var a = iso(f0 + w * 7 * DAY), b = iso(f0 + (w + 1) * 7 * DAY);
+          if (opts.to && a > opts.to) break;
+          if (sick.some(function (d) { return d >= a && d < b; })) continue;
+          var e0 = earn(a, b); if (e0 <= 0) continue; // not working that week (or not on the sheet yet)
+          tot += e0; n++;
+        }
+        if (n) { out.awe = tot / n; out.aweFrom = n + ' week' + (n > 1 ? 's' : '') + ' with no sickness this period'; }
+      }
+    }
+    if (out.awe != null && out.awe * 0.8 < weekly) { out.weekly = Math.round(out.awe * 0.8 * 100) / 100; out.capped = true; }
+    var daily = out.weekly / out.qualDays;
+    spells.forEach(function (sp) {
+      var cal = Math.round((sp.last - sp.first) / DAY) + 1, isPiw = cal >= 4;
+      out.piws.push({ first: iso(sp.first), last: iso(sp.last), cal: cal, days: sp.dates.length, paid: isPiw ? sp.dates.length : 0 });
+      if (isPiw) out.days += sp.dates.length;
+    });
+    out.days = Math.min(out.days, 28 * out.qualDays);
+    out.daily = Math.round(daily * 10000) / 10000;
+    out.amount = Math.round(daily * out.days * 100) / 100;
+    if (out.awe == null && piws.length) out.notes.push('Earnings before the sickness are not on this sheet: if they were under ' + money(weekly / 0.8) + ' a week, SSP is 80% of them instead.');
+    if (spells.some(function (sp) { return Math.round((sp.last - sp.first) / DAY) + 1 < 4; })) out.notes.push('Spells of under 4 days in a row get no SSP.');
+    if (p.undated) out.notes.push(p.undated + ' sick day(s) have no date, so are not counted.');
+    return out;
+  }
+
+  // SSP for one person from their rows on the sheet(s) (all sites together)
+  function sspForRows(emps, cfg, range) {
+    var iso = function (d) { return new Date(d).toISOString().slice(0, 10); };
+    var p = { sick: [], worked: {}, hol: {}, undated: 0 };
+    emps.forEach(function (e) {
+      (e.sDates || []).forEach(function (x) { if (x.date) p.sick.push(iso(x.date)); else p.undated++; });
+      (e.dayLog || []).forEach(function (x) { if (x.date) { var k = iso(x.date); p.worked[k] = (p.worked[k] || 0) + x.v * (e.rate || 0); } });
+      var hd = (e.hDates || []).filter(function (x) { return x.date; });
+      hd.forEach(function (x) { var k = iso(x.date); p.hol[k] = (p.hol[k] || 0) + (e.holPay || 0) / hd.length; });
+    });
+    return ssp(p, { weekly: cfg && cfg.sspWeekly, from: range && range.from ? iso(range.from) : null, to: range && range.to ? iso(range.to) : null });
+  }
+
+  var api = { ssp: ssp, sspForRows: sspForRows, runChecks: runChecks, DEFAULT_CONFIG: DEFAULT_CONFIG, CATEGORIES: CATEGORIES, money: money, hrs: hrs };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.PayrollChecker = api;
 })(typeof window !== 'undefined' ? window : this);

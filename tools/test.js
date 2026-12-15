@@ -174,6 +174,21 @@ ok(th('Summary!AI7', /Difference shows/), 'Summary difference formula');
   ok(who('Annual Leave Form\nEmployee Name: |\nFrom 20/04/2026 to 24/04/2026', { fileName: 'tom okafor holiday.pdf' }) === 'Tom Okafor', 'the name in the file name is used');
   ok(who('Employee Name: Tom Okafor\nEmployee Number: 200109') === 'Tom Okafor', 'an employee number one digit off is matched when the name agrees');
   ok(who('Employee Name: Okafor\nEmployee Number: 999999') === null && HF.suggest(HF.parse('Employee Name: Okafor', {}), [book]) !== null, 'a surname alone is only a suggestion for the list');
+  // ---------- SSP (GOV.UK rules from 6 April 2026) ----------
+  {
+    const days = (from, to, wds) => { const o = []; for (let t = Date.parse(from); t <= Date.parse(to); t += 864e5) { const d = new Date(t); if (wds.indexOf(d.getUTCDay()) >= 0) o.push(d.toISOString().slice(0, 10)); } return o; };
+    const P = { from: '2026-11-14', to: '2026-12-11' };
+    const off = PC.ssp({ sick: days('2026-11-14', '2026-12-11', [1, 2, 3, 4, 5]) }, P);
+    ok(off.amount === 493 && off.days === 20 && off.qualDays === 5, '4 weeks off sick on a 5-day week = 20 x £24.65 = £493.00 (as the payroll software)');
+    const w = {}; days('2026-11-14', '2026-11-27', [1, 2, 3, 4, 5]).forEach((d) => { w[d] = 29.6; });
+    const pt = PC.ssp({ sick: days('2026-11-30', '2026-12-11', [1, 2, 3, 4, 5]), worked: w }, P);
+    ok(pt.capped && pt.weekly === 118.4 && pt.amount === 236.8, 'a low earner gets 80% of average weekly earnings (£148 a week -> £118.40)');
+    ok(PC.ssp({ sick: ['2026-11-16', '2026-11-17', '2026-11-18'], worked: w }, P).amount === 0, 'fewer than 4 days in a row: no SSP');
+    const wkend = PC.ssp({ sick: ['2026-11-19', '2026-11-20', '2026-11-23'], worked: w }, P);
+    ok(wkend.days === 3 && wkend.piws[0].cal === 5, 'Thu, Fri, then Mon sick: the weekend joins them into one 5-day spell, all 3 days paid (no waiting days)');
+    const three = PC.ssp({ sick: days('2026-11-14', '2026-11-27', [1, 3, 5]) }, P);
+    ok(three.qualDays === 3 && three.amount === Math.round(123.25 / 3 * 6 * 100) / 100, 'the daily rate divides by the days they normally work (3 a week)');
+  }
   // ---------- combine sheets ----------
   {
     const CB = require(path.join(__dirname, '..', 'combine.js'));

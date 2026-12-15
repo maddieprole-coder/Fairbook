@@ -355,6 +355,20 @@ table.grid { border-collapse: separate; border-spacing: 0; font-size: 12px; font
 .tbl.pr-sw .pr-plus, .tbl.pr-sw .pr-days { color: var(--muted); font-size: 11px; font-style: italic; }
 .pr-key { margin: 10px 0 0; }
 @media print { .tbl.pr-sw th { background: none; } .tbl.pr-sw .due { background: none; } }
+/* every report row the same height, so a ruler runs straight down the page */
+.tbl.pr-sw tbody td, .tbl.pr-sw tfoot td { height: 24px; padding-top: 0; padding-bottom: 0; line-height: 24px; white-space: nowrap; vertical-align: middle; }
+.tbl.pr-sw td input[type=checkbox] { margin: 0; vertical-align: middle; }
+.tbl.pr-sw .pr-skip { margin-left: 4px; padding: 0 4px; line-height: 1; opacity: .45; }
+.tbl.pr-sw tr:hover .pr-skip { opacity: 1; }
+.pr-left { margin: 10px 0 0; font-size: 12.5px; }
+@media print {
+  body.print-payroll .tbl.pr-sw { font-size: 9pt; }
+  body.print-payroll .tbl.pr-sw tbody td, body.print-payroll .tbl.pr-sw tfoot td { height: 5mm; line-height: 5mm; padding: 0 4px; overflow: hidden; }
+  body.print-payroll .tbl.pr-sw tbody td { border-bottom: 0.2mm solid transparent; box-sizing: border-box; }
+  body.print-payroll .tbl.pr-sw tbody tr:nth-child(5n) td { border-bottom-color: #bbb; } /* a faint line every 5 rows */
+  body.print-payroll .tbl.pr-sw .tickbox { width: 3mm; height: 3mm; }
+  body.print-payroll .tbl.pr-sw tr.rowbad td { background: none; }
+}
 
 </style>
 </head>
@@ -451,6 +465,8 @@ table.grid { border-collapse: separate; border-spacing: 0; font-size: 12px; font
       <label class="field"><span>Codes that count as sick days</span><input name="sickCodes"></label>
       <label class="field"><span>Sick days in a row before SSP review</span><input name="sickRunDays" type="number" min="1" max="30"></label>
       <label class="field"><span>Sick note needed after this many calendar days</span><input name="sickNoteDays" type="number" min="1" max="60"></label>
+      <label class="field"><span>SSP weekly rate (£)</span><input name="sspWeekly" type="number" min="0" step="0.01"></label>
+      <label class="field"><span>Employee numbers left off the payroll report (paid separately), one per line or comma-separated</span><textarea name="reportSkip" rows="2"></textarea></label>
       <label class="field"><span>Max hours in one day</span><input name="maxDailyHours" type="number" min="1" max="24" step="0.5"></label>
       <label class="field"><span>Pay tolerance (&pound;)</span><input name="tolerance" type="number" min="0" step="0.001"></label>
     </div>
@@ -1684,6 +1700,8 @@ var XLSX={};function make_xlsx_lib(a){a.version="0.18.5",a.style_version="1.2.0"
     maxDailyHours: 24,
     sickRunDays: 4,             // S on this many days in a row = SSP / fit note review
     sickNoteDays: 5,            // a sickness spell longer than this many calendar days needs a sick note
+    sspWeekly: 123.25,          // SSP weekly rate (GOV.UK, from 6 April 2026); SSP is this or 80% of average weekly earnings, whichever is lower
+    reportSkip: '',             // employee numbers left off the payroll report (paid separately)
     monthlyCount: 4,            // end-of-row monthly total columns
     overrideEmpNo: '',          // column letters, blank = automatic
     overrideName: '',
@@ -2644,7 +2662,85 @@ var XLSX={};function make_xlsx_lib(a){a.version="0.18.5",a.style_version="1.2.0"
     return result;
   }
 
-  var api = { runChecks: runChecks, DEFAULT_CONFIG: DEFAULT_CONFIG, CATEGORIES: CATEGORIES, money: money, hrs: hrs };
+  // ---------- Statutory Sick Pay (GOV.UK rules for sickness from 6 April 2026) ----------
+  // SSP = the lower of the weekly rate (£123.25 in 2026/27) or 80% of average weekly earnings, paid from the
+  // first qualifying day (no waiting days, no lower earnings limit) for a period of incapacity for work (PIW):
+  // 4 or more days in a row off sick, counting rest days in between. Daily rate = weekly rate / qualifying
+  // days in the week (the days the person normally works). Up to 28 weeks.
+  // p: { sick: [iso], worked: { iso: earnings }, hol: { iso: earnings } }, opts: { weekly, from (iso of period start) }
+  function ssp(p, opts) {
+    opts = opts || {};
+    var weekly = Number(opts.weekly) || 123.25, DAY = 86400000;
+    var iso = function (t) { return new Date(t).toISOString().slice(0, 10); };
+    var sick = (p.sick || []).filter(Boolean).filter(function (d, i, a) { return a.indexOf(d) === i; }).sort();
+    var worked = p.worked || {}, hol = p.hol || {}, anyWorked = Object.keys(worked).length > 0;
+    var out = { weekly: weekly, qualDays: 0, piws: [], days: 0, amount: 0, awe: null, aweFrom: null, capped: false, notes: [] };
+    if (!sick.length) return out;
+    // qualifying days: the weekdays this person works (hours, holiday or sick on that weekday this period)
+    var wd = {}; Object.keys(worked).concat(Object.keys(hol), sick).forEach(function (d) { wd[new Date(d + 'T00:00:00Z').getUTCDay()] = 1; });
+    out.qualDays = Math.min(7, Object.keys(wd).length) || 5;
+    // spells of sickness: sick days with no worked day between them (rest days in between count)
+    var spells = [], cur = null;
+    sick.forEach(function (d) {
+      var t = Date.parse(d + 'T00:00:00Z'), join = false;
+      if (cur) {
+        var gap = (t - cur.last) / DAY;
+        join = anyWorked ? gap <= 7 : gap <= 3;
+        for (var u = cur.last + DAY; join && u < t; u += DAY) if (worked[iso(u)] != null) join = false;
+      }
+      if (join) { cur.last = t; cur.dates.push(d); } else { cur = { first: t, last: t, dates: [d] }; spells.push(cur); }
+    });
+    // average weekly earnings: GOV.UK uses the 8 weeks before the sickness; the timesheet only has this period,
+    // so use the weeks before the first PIW here, or else the weeks this period with no sickness
+    var earn = function (a, b) { var s = 0; Object.keys(worked).forEach(function (d) { if (d >= a && d < b) s += worked[d] || 0; }); Object.keys(hol).forEach(function (d) { if (d >= a && d < b) s += hol[d] || 0; }); return s; };
+    var piws = spells.filter(function (sp) { return Math.round((sp.last - sp.first) / DAY) + 1 >= 4; });
+    if (piws.length && opts.from && !opts.noEarnings) {
+      var start = iso(piws[0].first), weeks = Math.floor((piws[0].first - Date.parse(opts.from + 'T00:00:00Z')) / DAY / 7);
+      var before = weeks >= 1 ? earn(iso(piws[0].first - weeks * 7 * DAY), start) : 0;
+      if (before > 0) { out.awe = before / weeks; out.aweFrom = weeks + ' week' + (weeks > 1 ? 's' : '') + ' before ' + start; }
+      else {
+        // whole weeks of this period with no sick day
+        var tot = 0, n = 0, f0 = Date.parse(opts.from + 'T00:00:00Z');
+        for (var w = 0; w < 6; w++) {
+          var a = iso(f0 + w * 7 * DAY), b = iso(f0 + (w + 1) * 7 * DAY);
+          if (opts.to && a > opts.to) break;
+          if (sick.some(function (d) { return d >= a && d < b; })) continue;
+          var e0 = earn(a, b); if (e0 <= 0) continue; // not working that week (or not on the sheet yet)
+          tot += e0; n++;
+        }
+        if (n) { out.awe = tot / n; out.aweFrom = n + ' week' + (n > 1 ? 's' : '') + ' with no sickness this period'; }
+      }
+    }
+    if (out.awe != null && out.awe * 0.8 < weekly) { out.weekly = Math.round(out.awe * 0.8 * 100) / 100; out.capped = true; }
+    var daily = out.weekly / out.qualDays;
+    spells.forEach(function (sp) {
+      var cal = Math.round((sp.last - sp.first) / DAY) + 1, isPiw = cal >= 4;
+      out.piws.push({ first: iso(sp.first), last: iso(sp.last), cal: cal, days: sp.dates.length, paid: isPiw ? sp.dates.length : 0 });
+      if (isPiw) out.days += sp.dates.length;
+    });
+    out.days = Math.min(out.days, 28 * out.qualDays);
+    out.daily = Math.round(daily * 10000) / 10000;
+    out.amount = Math.round(daily * out.days * 100) / 100;
+    if (out.awe == null && piws.length) out.notes.push('Earnings before the sickness are not on this sheet: if they were under ' + money(weekly / 0.8) + ' a week, SSP is 80% of them instead.');
+    if (spells.some(function (sp) { return Math.round((sp.last - sp.first) / DAY) + 1 < 4; })) out.notes.push('Spells of under 4 days in a row get no SSP.');
+    if (p.undated) out.notes.push(p.undated + ' sick day(s) have no date, so are not counted.');
+    return out;
+  }
+
+  // SSP for one person from their rows on the sheet(s) (all sites together)
+  function sspForRows(emps, cfg, range) {
+    var iso = function (d) { return new Date(d).toISOString().slice(0, 10); };
+    var p = { sick: [], worked: {}, hol: {}, undated: 0 };
+    emps.forEach(function (e) {
+      (e.sDates || []).forEach(function (x) { if (x.date) p.sick.push(iso(x.date)); else p.undated++; });
+      (e.dayLog || []).forEach(function (x) { if (x.date) { var k = iso(x.date); p.worked[k] = (p.worked[k] || 0) + x.v * (e.rate || 0); } });
+      var hd = (e.hDates || []).filter(function (x) { return x.date; });
+      hd.forEach(function (x) { var k = iso(x.date); p.hol[k] = (p.hol[k] || 0) + (e.holPay || 0) / hd.length; });
+    });
+    return ssp(p, { weekly: cfg && cfg.sspWeekly, from: range && range.from ? iso(range.from) : null, to: range && range.to ? iso(range.to) : null });
+  }
+
+  var api = { ssp: ssp, sspForRows: sspForRows, runChecks: runChecks, DEFAULT_CONFIG: DEFAULT_CONFIG, CATEGORIES: CATEGORIES, money: money, hrs: hrs };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.PayrollChecker = api;
 })(typeof window !== 'undefined' ? window : this);
@@ -3029,7 +3125,7 @@ var XLSX={};function make_xlsx_lib(a){a.version="0.18.5",a.style_version="1.2.0"
       var k = e.empNo ? 'n' + e.empNo : 'r' + e.r;
       var x = by[k];
       if (!x) { x = by[k] = { empNo: e.empNo, name: payName(e), full: e.name, sort: (e.surname || e.name || '').toLowerCase(), r: e.r, fileIdx: files.indexOf(ff), rows: [], sites: [], files: [], hours: 0, pay: 0, holHours: 0, holPay: 0, memo: 0, red: 0, gross: 0, sDays: 0, mlDays: 0, plDays: 0, aDays: 0, leaver: false, errors: 0 }; list.push(x); }
-      x.rows.push(ff.id + ':' + (e.r + 1)); if (x.sites.indexOf(e.site) < 0) x.sites.push(e.site); if (x.files.indexOf(ff.name) < 0) x.files.push(ff.name);
+      x.rows.push(ff.id + ':' + (e.r + 1)); (x.emps = x.emps || []).push(e); x.range = x.range || R.dateRange; if (x.sites.indexOf(e.site) < 0) x.sites.push(e.site); if (x.files.indexOf(ff.name) < 0) x.files.push(ff.name);
       ['hours', 'pay', 'holHours', 'holPay', 'memo', 'red', 'gross', 'mlDays', 'plDays', 'aDays'].forEach(function (k2) { x[k2] += e[k2] || 0; });
       if (e.leaver) x.leaver = true;
       // a sick day on two rows (two jobs, or the same workbook dropped twice) is still one sick day
@@ -3061,16 +3157,30 @@ var XLSX={};function make_xlsx_lib(a){a.version="0.18.5",a.style_version="1.2.0"
     { k: 'parental', h: 'Parental<br>Payments', num: 1 }, { k: 'postPay', h: 'Post-Tax<br>Payment', num: 1 }, { k: 'postDed', h: 'Post-Tax<br>Ded&#39;n', num: 1 },
     { k: 'bf', h: 'B/F', num: 1 }, { k: 'cf', h: 'C/F', num: 1 }, { k: 'net', h: 'Net<br>Pay', num: 1 }
   ];
+  // SSP worked out with the GOV.UK rules (see checker.js ssp); cached on the row
+  function sspOf(x) {
+    if (x.ssp === undefined) x.ssp = x.sDays && x.emps ? PC.sspForRows(x.emps, state.cfg, x.range) : null;
+    return x.ssp;
+  }
+  function sspTip(S) {
+    if (!S) return '';
+    return 'SSP: ' + S.days + ' qualifying day' + (S.days === 1 ? '' : 's') + ' x ' + S.daily + ' (' + S.weekly.toFixed(2) + ' a week / ' + S.qualDays + ' working days)' +
+      (S.capped ? '. 80% of average weekly earnings (' + S.awe.toFixed(2) + ', ' + S.aweFrom + ')' : '') +
+      S.piws.map(function (sp) { return '\n' + sp.first + ' to ' + sp.last + ': ' + sp.cal + ' calendar days, ' + sp.days + ' sick, ' + (sp.paid ? sp.paid + ' paid' : 'under 4 days in a row, no SSP'); }).join('') +
+      (S.notes.length ? '\n' + S.notes.join('\n') : '');
+  }
   function swRow(x, plain) {
-    var extra = [];
-    if (x.sDays) extra.push('SSP'); if (x.mlDays || x.plDays) extra.push('parental');
-    var g = n2(x.gross), plus = extra.length ? (plain ? ' + ' + extra.join(' + ') : ' <span class="pr-plus">+ ' + extra.join(' + ') + '</span>') : '';
-    var days = function (n, what) { return n ? (plain ? n + ' ' + what : '<span class="pr-days">' + n + ' ' + what + '</span>') : null; };
+    var S = sspOf(x), sspAmt = S ? S.amount : 0;
+    var g = n2(x.gross + sspAmt), parental = x.mlDays || x.plDays;
     var par = [x.mlDays ? x.mlDays + ' ML' : '', x.plDays ? x.plDays + ' PL' : ''].filter(Boolean).join(', ');
+    var plus = parental ? (plain ? ' + parental' : ' <span class="pr-plus">+ parental</span>') : '';
+    var flag = S && (S.notes.length || S.capped) ? '*' : '';
     return {
       ref: plain ? x.empNo : esc(x.empNo), name: plain ? x.name : esc(x.name),
-      total: plain && !plus ? +g : g + plus, taxable: plain && !plus ? +g : g + plus, pre: plain ? +g : '<b>' + g + '</b>',
-      ssp: days(x.sDays, 'day' + (x.sDays === 1 ? '' : 's') + ' sick'), parental: par ? (plain ? par + ' days' : '<span class="pr-days">' + par + ' days</span>') : null
+      total: plain && !plus ? +g : g + plus, taxable: plain && !plus ? +g : g + plus,
+      pre: plain ? +n2(x.gross) : '<b>' + n2(x.gross) + '</b>',
+      ssp: S ? (plain ? +n2(S.amount) : '<span title="' + esc(sspTip(S)) + '">' + n2(S.amount) + flag + '</span>') : null,
+      parental: par ? (plain ? par + ' days' : '<span class="pr-days">' + par + ' days</span>') : null
     };
   }
   function panelPayroll(f, p, out) {
@@ -3080,12 +3190,15 @@ var XLSX={};function make_xlsx_lib(a){a.version="0.18.5",a.style_version="1.2.0"
     var otherPeriods = mine.filter(function (x) { return x.status === 'done' && x.result && pk(x) !== pk(f); }).length;
     var all = done.length > 1 && f.ui.prAll !== false;
     var files = all ? done : [f];
-    var R = f.result, list = payrollRows(f, files);
+    var R = f.result, all0 = payrollRows(f, files);
+    // people paid separately are left off and listed under the report
+    var skipSet = {}; String(state.cfg.reportSkip || '').split(/[\s,;]+/).filter(Boolean).forEach(function (n) { skipSet[n] = 1; });
+    var list = all0.filter(function (x) { return !skipSet[x.empNo]; }), left = all0.filter(function (x) { return skipSet[x.empNo]; });
     var d0 = R.dateRange, prKey = 'payrollcheck.payroll.' + (d0 ? new Date(d0.from).toISOString().slice(0, 10) + '_' + new Date(d0.to).toISOString().slice(0, 10) : f.name.toLowerCase());
     var fm = { pr: {} }; try { fm.pr = JSON.parse(store.getItem(prKey) || '{}') || {}; } catch (e) { fm.pr = {}; }
     var savePr = function () { try { store.setItem(prKey, JSON.stringify(fm.pr)); } catch (e) { /* storage blocked */ } };
     var errTotal = files.reduce(function (a, x) { return a + x.result.errorCount; }, 0);
-    var tot = list.reduce(function (a, x) { ['hours', 'pay', 'holHours', 'holPay', 'memo', 'red', 'gross'].forEach(function (k) { a[k] = (a[k] || 0) + x[k]; }); return a; }, {});
+    var tot = list.reduce(function (a, x) { ['hours', 'pay', 'holHours', 'holPay', 'memo', 'red', 'gross'].forEach(function (k) { a[k] = (a[k] || 0) + x[k]; }); var S = sspOf(x); a.ssp = (a.ssp || 0) + (S ? S.amount : 0); return a; }, {});
     var ticked = list.filter(function (x) { return fm.pr[x.empNo || x.full]; }).length;
     var range = R.dateRange ? fmtDate(R.dateRange.from) + ' – ' + fmtDate(R.dateRange.to) : '';
     var sites = []; files.forEach(function (x) { x.result.sites.forEach(function (s2) { if (sites.indexOf(s2.site) < 0) sites.push(s2.site); }); }); sites = sites.join(', ');
@@ -3109,13 +3222,21 @@ var XLSX={};function make_xlsx_lib(a){a.version="0.18.5",a.style_version="1.2.0"
         if (x.aDays) notes.push(x.aDays + ' A day' + (x.aDays > 1 ? 's' : ''));
         if (x.errors) notes.push(x.errors + ' error' + (x.errors > 1 ? 's' : '') + ' on sheet');
         var tip = x.full + ' — ' + x.sites.join(', ') + '\nBasic ' + n2(x.hours) + ' hrs £' + n2(x.pay) + ' · Holiday ' + n2(x.holHours) + ' hrs £' + n2(x.holPay) + (x.memo ? ' · Memo £' + n2(x.memo) : '') + (x.red ? ' · Redundancy £' + n2(x.red) : '') + (notes.length ? '\n' + notes.join(' · ') : '');
-        return '<tr class="' + (x.errors ? 'rowbad' : on ? 'rowok' : '') + '" title="' + esc(tip) + '"><td class="no-print"><input type="checkbox" data-pk="' + esc(key) + '"' + (on ? ' checked' : '') + ' aria-label="Matches the payroll report"></td>' +
+        return '<tr class="' + (x.errors ? 'rowbad' : on ? 'rowok' : '') + '" title="' + esc(tip) + '"><td class="no-print"><input type="checkbox" data-pk="' + esc(key) + '"' + (on ? ' checked' : '') + ' aria-label="Matches the payroll report">' + (x.empNo ? '<button type="button" class="iconbtn pr-skip" data-skip="' + esc(x.empNo) + '" title="Leave off the report (paid separately). Listed under the report instead.">&times;</button>' : '') + '</td>' +
           SW_COLS.map(function (c) { return '<td class="' + (c.num ? 'num' : '') + (c.k === 'pre' ? ' due' : '') + '">' + (v[c.k] == null ? '' : v[c.k]) + '</td>'; }).join('') +
           '<td class="print-only"><span class="tickbox"></span></td></tr>';
       }).join('') +
-      '</tbody><tfoot><tr><td class="no-print"></td><td></td><td><b>Total (' + list.length + ')</b></td><td class="num">' + n2(tot.gross) + '</td><td class="num">' + n2(tot.gross) + '</td><td class="num due">' + n2(tot.gross) + '</td>' + SW_COLS.slice(5).map(function () { return '<td></td>'; }).join('') + '<td class="print-only"></td></tr></tfoot></table></div>' +
-      '<p class="muted small pr-key">Laid out like the payroll software\'s report. From the timesheet: <b>Pre-Tax Payment</b> (basic + holiday + memo + redundancy) and Total / Taxable Gross. Where someone has sick or maternity / paternity days, the SSP or Parental Payments column says so: payroll works out those amounts, so their gross will be higher by that much. Blank columns (tax, NIC, pension, net pay) come from the payroll software. Errors on the sheet are shaded red; hover a row for the hours and sites.</p></div>';
+      '</tbody><tfoot><tr><td class="no-print"></td><td></td><td><b>Total (' + list.length + ')</b></td><td class="num">' + n2(tot.gross + tot.ssp) + '</td><td class="num">' + n2(tot.gross + tot.ssp) + '</td><td class="num due">' + n2(tot.gross) + '</td>' + SW_COLS.slice(5).map(function (c) { return '<td class="num">' + (c.k === 'ssp' && tot.ssp ? n2(tot.ssp) : '') + '</td>'; }).join('') + '<td class="print-only"></td></tr></tfoot></table></div>' +
+      (left.length ? '<div class="pr-left"><b>Left off this report (paid separately):</b> ' + left.map(function (x) { return esc(x.empNo + ' ' + x.name) + ' &middot; Pre-Tax &pound;' + n2(x.gross) + (sspOf(x) ? ' + SSP &pound;' + n2(sspOf(x).amount) : '') + ' &middot; ' + esc(x.sites.join(', ')) + ' <button type="button" class="linkbtn no-print" data-unskip="' + esc(x.empNo) + '">put back</button>'; }).join('; ') + '</div>' : '') +
+      '<p class="muted small pr-key">Laid out like the payroll software\'s report. From the timesheet: <b>Pre-Tax Payment</b> (basic + holiday + memo + redundancy) and Total / Taxable Gross. <b>SSP</b> follows the GOV.UK rules: the lower of &pound;' + Number(state.cfg.sspWeekly || 123.25).toFixed(2) + ' a week or 80% of average weekly earnings, from the first day of a spell of 4 or more days in a row, divided by the days they normally work (* = estimate; hover for how it was worked out). Parental Payments show the ML / PL days, as payroll works those out. Blank columns (tax, NIC, pension, net pay) come from the payroll software. Errors on the sheet are shaded red; hover a row for the hours and sites.</p></div>';
     $$('input[data-pk]', p).forEach(function (cb) { cb.addEventListener('change', function () { if (cb.checked) fm.pr[cb.dataset.pk] = true; else delete fm.pr[cb.dataset.pk]; savePr(); panelPayroll(f, p, out); }); });
+    var setSkip = function (n, add) {
+      var set = String(state.cfg.reportSkip || '').split(/[\s,;]+/).filter(Boolean).filter(function (y) { return y !== n; });
+      if (add) set.push(n);
+      state.cfg.reportSkip = set.join(', '); saveCfg(state.cfg); panelPayroll(f, p, out);
+    };
+    $$('[data-skip]', p).forEach(function (b) { b.addEventListener('click', function (e) { e.stopPropagation(); setSkip(b.dataset.skip, true); toast(b.dataset.skip + ' left off the report from now on (change in Settings)'); }); });
+    $$('[data-unskip]', p).forEach(function (b) { b.addEventListener('click', function () { setSkip(b.dataset.unskip, false); }); });
     $$('[data-pall]', p).forEach(function (b) { b.addEventListener('click', function () { f.ui.prAll = b.dataset.pall === '1'; panelPayroll(f, p, out); }); });
     $('[data-act="prsort"]', p).addEventListener('change', function (e) { f.ui.prSort = e.target.value; panelPayroll(f, p, out); });
     $('[data-act="prprint"]', p).addEventListener('click', function () {
@@ -3691,7 +3812,9 @@ var XLSX={};function make_xlsx_lib(a){a.version="0.18.5",a.style_version="1.2.0"
     if (pm) d.no = +pm[1];
     d.books[bk] = { file: f.name, at: Date.now(), sites: sites, people: R.employees.filter(function (e) { return e.sDates && e.sDates.length; }).map(function (e) {
       return { empNo: e.empNo || '', name: e.name, site: e.site, role: e.role || '', days: e.sDates.map(function (x) { return { d: x.date ? sickIso(x.date) : null, code: x.code, cell: x.cell }; }),
-        worked: (e.dayLog || []).filter(function (x) { return x.date; }).map(function (x) { return sickIso(x.date); }) };
+        worked: (e.dayLog || []).filter(function (x) { return x.date; }).map(function (x) { return sickIso(x.date); }),
+        earn: (e.dayLog || []).reduce(function (m, x) { if (x.date) { var k = sickIso(x.date); m[k] = (m[k] || 0) + x.v * (e.rate || 0); } return m; }, {}),
+        hol: (function () { var hd = (e.hDates || []).filter(function (x) { return x.date; }); return hd.reduce(function (m, x) { var k = sickIso(x.date); m[k] = (m[k] || 0) + (e.holPay || 0) / hd.length; return m; }, {}); })() };
     }) };
     sickSave(pk, d);
     var ps = sickPeriods(); if (ps.indexOf(pk) < 0) { ps.push(pk); ps.sort().reverse(); store.setItem('payrollcheck.sick.periods', JSON.stringify(ps)); }
@@ -3703,13 +3826,16 @@ var XLSX={};function make_xlsx_lib(a){a.version="0.18.5",a.style_version="1.2.0"
   }
   function fmtShortDay(iso) { return new Date(iso + 'T00:00:00Z').toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' }); }
   // one line per person, all their sites together
-  function sickRows(d) {
+  function sickRows(d, pk) {
     var by = {}, list = [];
     Object.keys(d.books).forEach(function (bk) {
       d.books[bk].people.forEach(function (p) {
         var k = p.empNo ? 'n' + p.empNo : 'm' + String(p.name).toLowerCase().replace(/\s+/g, ' ').trim();
         var x = by[k]; if (!x) { x = by[k] = { key: k, empNo: p.empNo, name: p.name, sites: [], days: [], worked: {}, hasWorked: false }; list.push(x); }
         if (p.worked) { x.hasWorked = true; p.worked.forEach(function (w) { x.worked[w] = 1; }); }
+        x.earn = x.earn || {}; x.hol = x.hol || {}; if (!p.earn) x.noEarn = true;
+        Object.keys(p.earn || {}).forEach(function (k2) { x.earn[k2] = (x.earn[k2] || 0) + p.earn[k2]; });
+        Object.keys(p.hol || {}).forEach(function (k2) { x.hol[k2] = (x.hol[k2] || 0) + p.hol[k2]; });
         if (x.sites.indexOf(p.site) < 0) x.sites.push(p.site);
         p.days.forEach(function (dy) { x.days.push(Object.assign({ site: p.site }, dy)); });
       });
@@ -3737,6 +3863,9 @@ var XLSX={};function make_xlsx_lib(a){a.version="0.18.5",a.style_version="1.2.0"
       x.spells = spells;
       x.noteDays = parseInt(state.cfg.sickNoteDays, 10) || 5;
       x.fitNote = spells.some(function (sp) { return sp.cal > x.noteDays; });
+      // SSP with the GOV.UK rules
+      var wk = {}; Object.keys(x.worked).forEach(function (k2) { wk[k2] = x.earn[k2] || 0; });
+      x.sspCalc = PC.ssp({ sick: x.dates, worked: wk, hol: x.hol, undated: x.undated }, { weekly: state.cfg.sspWeekly, from: pk ? pk.split('_')[0] : null, to: pk ? pk.split('_')[1] : null, noEarnings: x.noEarn });
     });
     list.sort(function (a, b) { return (+a.empNo || 1e12) - (+b.empNo || 1e12) || String(a.name).localeCompare(b.name); });
     return list;
@@ -3833,7 +3962,7 @@ var XLSX={};function make_xlsx_lib(a){a.version="0.18.5",a.style_version="1.2.0"
       out.innerHTML = '<div class="card sick-empty"><h2>Sickness to send to payroll</h2><p>Nothing yet. Every workbook you check on the <a href="#check">Site checker</a> adds its sick days (S and SSP) here, so by the end of the period this page lists everyone\'s sickness from all your sheets.</p></div>';
       return;
     }
-    var pk = state.sickPeriod, d = sickLoad(pk), rows = sickRows(d), books = Object.keys(d.books).sort();
+    var pk = state.sickPeriod, d = sickLoad(pk), rows = sickRows(d, pk), books = Object.keys(d.books).sort();
     d.sent = d.sent || {};
     var sent = rows.filter(function (x) { return d.sent[x.key]; }).length;
     var total = rows.reduce(function (t, x) { return t + x.dates.length + x.undated; }, 0);
@@ -3848,13 +3977,13 @@ var XLSX={};function make_xlsx_lib(a){a.version="0.18.5",a.style_version="1.2.0"
         var b = d.books[bk];
         return '<span class="sick-book" title="' + esc(b.file) + '"><b>' + esc(bk) + '</b> ' + b.people.length + ' sick &middot; checked ' + esc(fmtDate(b.at)) + ' <button class="iconbtn" type="button" data-sickdel="' + esc(bk) + '" aria-label="Remove ' + esc(bk) + '">&times;</button></span>';
       }).join('') + '<span class="muted small">Check each site\'s workbook on the Site checker and it is added here. Checking it again replaces it.</span></div>' +
-      (rows.length ? '<div class="table-wrap"><table class="tbl sicktbl"><thead><tr><th>Emp No</th><th>Name</th><th>Site</th><th>Sick spells (calendar days)</th><th class="num">Days sick</th><th>Code</th><th>Sick note</th><th class="no-print">Sent</th><th class="print-only">Sent</th></tr></thead><tbody>' +
+      (rows.length ? '<div class="table-wrap"><table class="tbl sicktbl"><thead><tr><th>Emp No</th><th>Name</th><th>Site</th><th>Sick spells (calendar days)</th><th class="num">Days sick</th><th class="num">SSP &pound;</th><th>Code</th><th>Sick note</th><th class="no-print">Sent</th><th class="print-only">Sent</th></tr></thead><tbody>' +
         rows.map(function (x) {
           var dates = x.spells.map(function (sp) { return spellText(sp); });
           if (x.undated) dates.push(x.undated + ' undated cell(s)');
           var note = x.fitNote ? 'Sick note needed (more than ' + x.noteDays + ' calendar days)' : 'Self-certify';
           return '<tr class="' + (d.sent[x.key] ? 'rowok' : x.fitNote ? 'rowwarn' : '') + '"><td>' + esc(x.empNo) + '</td><td>' + esc(x.name) + '</td><td>' + x.sites.map(esc).join('<br>') + '</td><td>' + dates.map(esc).join('<br>') + '</td>' +
-            '<td class="num">' + (x.dates.length + x.undated) + '</td><td>' + esc(x.codes.join(', ')) + '</td><td class="small">' + esc(note) + '</td>' +
+            '<td class="num">' + (x.dates.length + x.undated) + '</td><td class="num" title="' + esc(sspTip(x.sspCalc)) + '">' + x.sspCalc.amount.toFixed(2) + (x.sspCalc.notes.length || x.sspCalc.capped ? '*' : '') + '</td><td>' + esc(x.codes.join(', ')) + '</td><td class="small">' + esc(note) + '</td>' +
             '<td class="no-print"><label class="tick"><input type="checkbox" data-sicksent="' + esc(x.key) + '"' + (d.sent[x.key] ? ' checked' : '') + '> ' + (d.sent[x.key] ? esc(fmtDate(d.sent[x.key])) : '') + '</label></td><td class="print-only"><span class="tickbox"></span></td></tr>';
         }).join('') + '</tbody></table></div>' +
         '<p class="muted small sick-foot">' + sent + ' of ' + rows.length + ' sent to payroll.</p>'
@@ -3865,13 +3994,13 @@ var XLSX={};function make_xlsx_lib(a){a.version="0.18.5",a.style_version="1.2.0"
     $$('[data-sicksent]', out).forEach(function (cb) { cb.addEventListener('change', function () { if (cb.checked) d.sent[cb.dataset.sicksent] = Date.now(); else delete d.sent[cb.dataset.sicksent]; sickSave(pk, d); render(); }); });
     $('[data-act="sickprint"]', out).addEventListener('click', function () { window.print(); });
     $('[data-act="sickxlsx"]', out).addEventListener('click', function () {
-      var aoa = [['Sickness to send to payroll', sickPeriodLabel(pk).replace(/·/g, '-')], [], ['Emp No', 'Name', 'Site', 'Sick spells (calendar days)', 'Days sick', 'Code', 'Sick note', 'Each sick date']];
+      var aoa = [['Sickness to send to payroll', sickPeriodLabel(pk).replace(/·/g, '-')], [], ['Emp No', 'Name', 'Site', 'Sick spells (calendar days)', 'Days sick', 'SSP £', 'How SSP was worked out', 'Code', 'Sick note', 'Each sick date']];
       rows.forEach(function (x) {
-        aoa.push([x.empNo, x.name, x.sites.join(', '), x.spells.map(spellText).join('; '), x.dates.length + x.undated, x.codes.join(', '), x.fitNote ? 'Sick note needed (more than ' + x.noteDays + ' calendar days)' : 'Self-certify',
+        aoa.push([x.empNo, x.name, x.sites.join(', '), x.spells.map(spellText).join('; '), x.dates.length + x.undated, x.sspCalc.amount, sspTip(x.sspCalc).replace(/\n/g, '; '), x.codes.join(', '), x.fitNote ? 'Sick note needed (more than ' + x.noteDays + ' calendar days)' : 'Self-certify',
           x.dates.map(function (ds) { return ds.split('-').reverse().join('/'); }).join(', ')]);
       });
       var wb = XLSX.utils.book_new(), ws = XLSX.utils.aoa_to_sheet(aoa);
-      ws['!cols'] = [{ wch: 10 }, { wch: 28 }, { wch: 28 }, { wch: 36 }, { wch: 6 }, { wch: 8 }, { wch: 32 }, { wch: 60 }];
+      ws['!cols'] = [{ wch: 10 }, { wch: 28 }, { wch: 28 }, { wch: 36 }, { wch: 6 }, { wch: 9 }, { wch: 60 }, { wch: 8 }, { wch: 32 }, { wch: 60 }];
       XLSX.utils.book_append_sheet(wb, ws, 'Sickness');
       XLSX.writeFile(wb, 'Sickness to send to payroll - ' + sickPeriodLabel(pk).replace(/[–·]/g, '-').replace(/\s+/g, ' ') + '.xlsx');
     });
