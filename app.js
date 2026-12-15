@@ -409,6 +409,7 @@
     { k: 'bf', h: 'B/F', num: 1 }, { k: 'cf', h: 'C/F', num: 1 }, { k: 'net', h: 'Net<br>Pay', num: 1 }
   ];
   // SSP worked out with the GOV.UK rules (see checker.js ssp); cached on the row
+  function rowMm() { return parseFloat(state.cfg.reportRowMm) || 3.8; }
   // always left off the payroll report (paid separately); listed under it instead
   var ALWAYS_SKIP = ['100678'];
   function sspOf(x) {
@@ -462,6 +463,7 @@
         (otherPeriods ? '<p class="muted small" style="margin:0 0 10px">' + otherPeriods + ' other workbook(s) loaded are for a different period, so they are not added in.</p>' : '') + (done.length > 1 ? '<div class="filters"><button type="button" class="chip' + (all ? ' on' : '') + '" data-pall="1">All ' + done.length + ' workbooks combined</button><button type="button" class="chip' + (!all ? ' on' : '') + '" data-pall="0">This workbook only</button></div>' : '') +
         '<div class="filters"><span class="sev ' + (ticked === list.length && list.length ? 'ok' : 'review') + '">' + ticked + ' of ' + list.length + ' ticked</span>' +
         '<label class="muted small">Order <select class="search" style="width:auto" data-act="prsort">' + [['emp', 'Employee number'], ['name', 'Surname'], ['sheet', 'Sheet order']].map(function (o) { return '<option value="' + o[0] + '"' + ((f.ui.prSort || 'emp') === o[0] ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select></label>' +
+        '<span class="pr-space" title="Printed row spacing: set it so the rows line up with the payroll software\'s report">Row spacing <button class="btn" type="button" data-rowmm="-1" aria-label="Rows closer">&minus;</button><b>' + rowMm().toFixed(1) + ' mm</b><button class="btn" type="button" data-rowmm="1" aria-label="Rows further apart">+</button></span>' +
         '<span class="grow"></span><button class="btn" type="button" data-act="prxlsx">Download (Excel)</button><button class="btn primary" type="button" data-act="prprint">Print payroll report</button></div></div>' +
       '<div class="pr-doc"><div class="pr-head"><div><b>Expected pay from timesheet</b> &middot; compare with the payroll report</div><div class="muted small">' + esc(fileTxt) + (range ? ' &middot; ' + esc(range) : '') + (sites ? ' &middot; ' + esc(sites) : '') + ' &middot; printed ' + esc(fmtDateTime(Date.now())) + (errTotal ? ' &middot; <b class="bad-ink">' + errTotal + ' error(s) still to fix on the sheet</b>' : '') + '</div></div>' +
       '<div class="table-wrap"><table class="tbl pr pr-sw"><thead><tr><th class="no-print">Matches</th>' + SW_COLS.map(function (c) { return '<th class="' + (c.num ? 'num' : '') + (c.k === 'pre' ? ' due' : '') + '">' + c.h + '</th>'; }).join('') + '<th class="print-only">&#10003;</th></tr></thead><tbody>' +
@@ -483,6 +485,10 @@
       (left.length ? '<div class="pr-left"><b>Left off this report (paid separately):</b> ' + left.map(function (x) { return esc(x.empNo + ' ' + x.name) + ' &middot; Pre-Tax &pound;' + n2(x.gross) + (sspOf(x) ? ' + SSP &pound;' + n2(sspOf(x).amount) : '') + ' &middot; ' + esc(x.sites.join(', ')) + (ALWAYS_SKIP.indexOf(String(x.empNo)) < 0 ? ' <button type="button" class="linkbtn no-print" data-unskip="' + esc(x.empNo) + '">put back</button>' : ''); }).join('; ') + '</div>' : '') +
       '<p class="muted small pr-key">Laid out like the payroll software\'s report. From the timesheet: <b>Pre-Tax Payment</b> (basic + holiday + memo + redundancy) and Total / Taxable Gross. <b>SSP</b> follows the GOV.UK rules: the lower of &pound;' + Number(state.cfg.sspWeekly || 123.25).toFixed(2) + ' a week or 80% of average weekly earnings, from the first day of a spell of 4 or more days in a row, divided by the days they normally work (* = estimate; hover for how it was worked out). Parental Payments show the ML / PL days, as payroll works those out. Blank columns (tax, NIC, pension, net pay) come from the payroll software. Errors on the sheet are shaded red; hover a row for the hours and sites.</p></div>';
     $$('input[data-pk]', p).forEach(function (cb) { cb.addEventListener('change', function () { if (cb.checked) fm.pr[cb.dataset.pk] = true; else delete fm.pr[cb.dataset.pk]; savePr(); panelPayroll(f, p, out); }); });
+    document.body.style.setProperty('--pr-row', rowMm() + 'mm');
+    $$('[data-rowmm]', p).forEach(function (b) { b.addEventListener('click', function () {
+      state.cfg.reportRowMm = Math.min(8, Math.max(2.5, Math.round((rowMm() + 0.1 * b.dataset.rowmm) * 10) / 10)); saveCfg(state.cfg); panelPayroll(f, p, out);
+    }); });
     var setSkip = function (n, add) {
       var set = String(state.cfg.reportSkip || '').split(/[\s,;]+/).filter(Boolean).filter(function (y) { return y !== n; });
       if (add) set.push(n);

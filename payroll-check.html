@@ -356,19 +356,22 @@ table.grid { border-collapse: separate; border-spacing: 0; font-size: 12px; font
 .pr-key { margin: 10px 0 0; }
 @media print { .tbl.pr-sw th { background: none; } .tbl.pr-sw .due { background: none; } }
 /* every report row the same height, so a ruler runs straight down the page */
-.tbl.pr-sw tbody td, .tbl.pr-sw tfoot td { height: 24px; padding-top: 0; padding-bottom: 0; line-height: 24px; white-space: nowrap; vertical-align: middle; }
+.tbl.pr-sw tbody td, .tbl.pr-sw tfoot td { height: 20px; padding-top: 0; padding-bottom: 0; line-height: 20px; white-space: nowrap; vertical-align: middle; }
 .tbl.pr-sw td input[type=checkbox] { margin: 0; vertical-align: middle; }
 .tbl.pr-sw .pr-skip { margin-left: 4px; padding: 0 4px; line-height: 1; opacity: .45; }
 .tbl.pr-sw tr:hover .pr-skip { opacity: 1; }
 .pr-left { margin: 10px 0 0; font-size: 12.5px; }
 @media print {
-  body.print-payroll .tbl.pr-sw { font-size: 9pt; }
-  body.print-payroll .tbl.pr-sw tbody td, body.print-payroll .tbl.pr-sw tfoot td { height: 5mm; line-height: 5mm; padding: 0 4px; overflow: hidden; }
-  body.print-payroll .tbl.pr-sw tbody td { border-bottom: 0.2mm solid transparent; box-sizing: border-box; }
-  body.print-payroll .tbl.pr-sw tbody tr:nth-child(5n) td { border-bottom-color: #bbb; } /* a faint line every 5 rows */
-  body.print-payroll .tbl.pr-sw .tickbox { width: 3mm; height: 3mm; }
+  body.print-payroll .tbl.pr-sw { font-size: calc(var(--pr-row, 3.8mm) * 0.62); }
+  body.print-payroll .tbl.pr-sw tbody td, body.print-payroll .tbl.pr-sw tfoot td { height: var(--pr-row, 3.8mm); line-height: var(--pr-row, 3.8mm); padding: 0 4px; overflow: hidden; }
+  body.print-payroll .tbl.pr-sw tbody td { border: 0; }
+  body.print-payroll .tbl.pr-sw tbody tr:nth-child(5n) td { background: linear-gradient(to top, #aaa 0.25mm, transparent 0.25mm) !important; -webkit-print-color-adjust: exact; print-color-adjust: exact; } /* a faint line every 5 rows, without changing the row height */
+  body.print-payroll .tbl.pr-sw .tickbox { width: calc(var(--pr-row, 3.8mm) * 0.6); height: calc(var(--pr-row, 3.8mm) * 0.6); }
   body.print-payroll .tbl.pr-sw tr.rowbad td { background: none; }
 }
+
+.pr-space { display: inline-flex; align-items: center; gap: 4px; }
+.pr-space b { min-width: 52px; text-align: center; font-variant-numeric: tabular-nums; }
 
 </style>
 </head>
@@ -1701,6 +1704,7 @@ var XLSX={};function make_xlsx_lib(a){a.version="0.18.5",a.style_version="1.2.0"
     sickRunDays: 4,             // S on this many days in a row = SSP / fit note review
     sickNoteDays: 5,            // a sickness spell longer than this many calendar days needs a sick note
     sspWeekly: 123.25,          // SSP weekly rate (GOV.UK, from 6 April 2026); SSP is this or 80% of average weekly earnings, whichever is lower
+    reportRowMm: 3.8,           // printed payroll report: height of each row in mm (to match the payroll software's report)
     reportSkip: '',             // employee numbers left off the payroll report (paid separately)
     monthlyCount: 4,            // end-of-row monthly total columns
     overrideEmpNo: '',          // column letters, blank = automatic
@@ -3158,6 +3162,7 @@ var XLSX={};function make_xlsx_lib(a){a.version="0.18.5",a.style_version="1.2.0"
     { k: 'bf', h: 'B/F', num: 1 }, { k: 'cf', h: 'C/F', num: 1 }, { k: 'net', h: 'Net<br>Pay', num: 1 }
   ];
   // SSP worked out with the GOV.UK rules (see checker.js ssp); cached on the row
+  function rowMm() { return parseFloat(state.cfg.reportRowMm) || 3.8; }
   // always left off the payroll report (paid separately); listed under it instead
   var ALWAYS_SKIP = ['100678'];
   function sspOf(x) {
@@ -3211,6 +3216,7 @@ var XLSX={};function make_xlsx_lib(a){a.version="0.18.5",a.style_version="1.2.0"
         (otherPeriods ? '<p class="muted small" style="margin:0 0 10px">' + otherPeriods + ' other workbook(s) loaded are for a different period, so they are not added in.</p>' : '') + (done.length > 1 ? '<div class="filters"><button type="button" class="chip' + (all ? ' on' : '') + '" data-pall="1">All ' + done.length + ' workbooks combined</button><button type="button" class="chip' + (!all ? ' on' : '') + '" data-pall="0">This workbook only</button></div>' : '') +
         '<div class="filters"><span class="sev ' + (ticked === list.length && list.length ? 'ok' : 'review') + '">' + ticked + ' of ' + list.length + ' ticked</span>' +
         '<label class="muted small">Order <select class="search" style="width:auto" data-act="prsort">' + [['emp', 'Employee number'], ['name', 'Surname'], ['sheet', 'Sheet order']].map(function (o) { return '<option value="' + o[0] + '"' + ((f.ui.prSort || 'emp') === o[0] ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select></label>' +
+        '<span class="pr-space" title="Printed row spacing: set it so the rows line up with the payroll software\'s report">Row spacing <button class="btn" type="button" data-rowmm="-1" aria-label="Rows closer">&minus;</button><b>' + rowMm().toFixed(1) + ' mm</b><button class="btn" type="button" data-rowmm="1" aria-label="Rows further apart">+</button></span>' +
         '<span class="grow"></span><button class="btn" type="button" data-act="prxlsx">Download (Excel)</button><button class="btn primary" type="button" data-act="prprint">Print payroll report</button></div></div>' +
       '<div class="pr-doc"><div class="pr-head"><div><b>Expected pay from timesheet</b> &middot; compare with the payroll report</div><div class="muted small">' + esc(fileTxt) + (range ? ' &middot; ' + esc(range) : '') + (sites ? ' &middot; ' + esc(sites) : '') + ' &middot; printed ' + esc(fmtDateTime(Date.now())) + (errTotal ? ' &middot; <b class="bad-ink">' + errTotal + ' error(s) still to fix on the sheet</b>' : '') + '</div></div>' +
       '<div class="table-wrap"><table class="tbl pr pr-sw"><thead><tr><th class="no-print">Matches</th>' + SW_COLS.map(function (c) { return '<th class="' + (c.num ? 'num' : '') + (c.k === 'pre' ? ' due' : '') + '">' + c.h + '</th>'; }).join('') + '<th class="print-only">&#10003;</th></tr></thead><tbody>' +
@@ -3232,6 +3238,10 @@ var XLSX={};function make_xlsx_lib(a){a.version="0.18.5",a.style_version="1.2.0"
       (left.length ? '<div class="pr-left"><b>Left off this report (paid separately):</b> ' + left.map(function (x) { return esc(x.empNo + ' ' + x.name) + ' &middot; Pre-Tax &pound;' + n2(x.gross) + (sspOf(x) ? ' + SSP &pound;' + n2(sspOf(x).amount) : '') + ' &middot; ' + esc(x.sites.join(', ')) + (ALWAYS_SKIP.indexOf(String(x.empNo)) < 0 ? ' <button type="button" class="linkbtn no-print" data-unskip="' + esc(x.empNo) + '">put back</button>' : ''); }).join('; ') + '</div>' : '') +
       '<p class="muted small pr-key">Laid out like the payroll software\'s report. From the timesheet: <b>Pre-Tax Payment</b> (basic + holiday + memo + redundancy) and Total / Taxable Gross. <b>SSP</b> follows the GOV.UK rules: the lower of &pound;' + Number(state.cfg.sspWeekly || 123.25).toFixed(2) + ' a week or 80% of average weekly earnings, from the first day of a spell of 4 or more days in a row, divided by the days they normally work (* = estimate; hover for how it was worked out). Parental Payments show the ML / PL days, as payroll works those out. Blank columns (tax, NIC, pension, net pay) come from the payroll software. Errors on the sheet are shaded red; hover a row for the hours and sites.</p></div>';
     $$('input[data-pk]', p).forEach(function (cb) { cb.addEventListener('change', function () { if (cb.checked) fm.pr[cb.dataset.pk] = true; else delete fm.pr[cb.dataset.pk]; savePr(); panelPayroll(f, p, out); }); });
+    document.body.style.setProperty('--pr-row', rowMm() + 'mm');
+    $$('[data-rowmm]', p).forEach(function (b) { b.addEventListener('click', function () {
+      state.cfg.reportRowMm = Math.min(8, Math.max(2.5, Math.round((rowMm() + 0.1 * b.dataset.rowmm) * 10) / 10)); saveCfg(state.cfg); panelPayroll(f, p, out);
+    }); });
     var setSkip = function (n, add) {
       var set = String(state.cfg.reportSkip || '').split(/[\s,;]+/).filter(Boolean).filter(function (y) { return y !== n; });
       if (add) set.push(n);

@@ -347,16 +347,19 @@ table.grid { border-collapse: separate; border-spacing: 0; font-size: 12px; font
 .pr-key { margin: 10px 0 0; }
 @media print { .tbl.pr-sw th { background: none; } .tbl.pr-sw .due { background: none; } }
 /* every report row the same height, so a ruler runs straight down the page */
-.tbl.pr-sw tbody td, .tbl.pr-sw tfoot td { height: 24px; padding-top: 0; padding-bottom: 0; line-height: 24px; white-space: nowrap; vertical-align: middle; }
+.tbl.pr-sw tbody td, .tbl.pr-sw tfoot td { height: 20px; padding-top: 0; padding-bottom: 0; line-height: 20px; white-space: nowrap; vertical-align: middle; }
 .tbl.pr-sw td input[type=checkbox] { margin: 0; vertical-align: middle; }
 .tbl.pr-sw .pr-skip { margin-left: 4px; padding: 0 4px; line-height: 1; opacity: .45; }
 .tbl.pr-sw tr:hover .pr-skip { opacity: 1; }
 .pr-left { margin: 10px 0 0; font-size: 12.5px; }
 @media print {
-  body.print-payroll .tbl.pr-sw { font-size: 9pt; }
-  body.print-payroll .tbl.pr-sw tbody td, body.print-payroll .tbl.pr-sw tfoot td { height: 5mm; line-height: 5mm; padding: 0 4px; overflow: hidden; }
-  body.print-payroll .tbl.pr-sw tbody td { border-bottom: 0.2mm solid transparent; box-sizing: border-box; }
-  body.print-payroll .tbl.pr-sw tbody tr:nth-child(5n) td { border-bottom-color: #bbb; } /* a faint line every 5 rows */
-  body.print-payroll .tbl.pr-sw .tickbox { width: 3mm; height: 3mm; }
+  body.print-payroll .tbl.pr-sw { font-size: calc(var(--pr-row, 3.8mm) * 0.62); }
+  body.print-payroll .tbl.pr-sw tbody td, body.print-payroll .tbl.pr-sw tfoot td { height: var(--pr-row, 3.8mm); line-height: var(--pr-row, 3.8mm); padding: 0 4px; overflow: hidden; }
+  body.print-payroll .tbl.pr-sw tbody td { border: 0; }
+  body.print-payroll .tbl.pr-sw tbody tr:nth-child(5n) td { background: linear-gradient(to top, #aaa 0.25mm, transparent 0.25mm) !important; -webkit-print-color-adjust: exact; print-color-adjust: exact; } /* a faint line every 5 rows, without changing the row height */
+  body.print-payroll .tbl.pr-sw .tickbox { width: calc(var(--pr-row, 3.8mm) * 0.6); height: calc(var(--pr-row, 3.8mm) * 0.6); }
   body.print-payroll .tbl.pr-sw tr.rowbad td { background: none; }
 }
+
+.pr-space { display: inline-flex; align-items: center; gap: 4px; }
+.pr-space b { min-width: 52px; text-align: center; font-variant-numeric: tabular-nums; }
