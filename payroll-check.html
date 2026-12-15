@@ -3158,6 +3158,8 @@ var XLSX={};function make_xlsx_lib(a){a.version="0.18.5",a.style_version="1.2.0"
     { k: 'bf', h: 'B/F', num: 1 }, { k: 'cf', h: 'C/F', num: 1 }, { k: 'net', h: 'Net<br>Pay', num: 1 }
   ];
   // SSP worked out with the GOV.UK rules (see checker.js ssp); cached on the row
+  // always left off the payroll report (paid separately); listed under it instead
+  var ALWAYS_SKIP = ['100678'];
   function sspOf(x) {
     if (x.ssp === undefined) x.ssp = x.sDays && x.emps ? PC.sspForRows(x.emps, state.cfg, x.range) : null;
     return x.ssp;
@@ -3192,7 +3194,7 @@ var XLSX={};function make_xlsx_lib(a){a.version="0.18.5",a.style_version="1.2.0"
     var files = all ? done : [f];
     var R = f.result, all0 = payrollRows(f, files);
     // people paid separately are left off and listed under the report
-    var skipSet = {}; String(state.cfg.reportSkip || '').split(/[\s,;]+/).filter(Boolean).forEach(function (n) { skipSet[n] = 1; });
+    var skipSet = {}; String(state.cfg.reportSkip || '').split(/[\s,;]+/).filter(Boolean).concat(ALWAYS_SKIP).forEach(function (n) { skipSet[n] = 1; });
     var list = all0.filter(function (x) { return !skipSet[x.empNo]; }), left = all0.filter(function (x) { return skipSet[x.empNo]; });
     var d0 = R.dateRange, prKey = 'payrollcheck.payroll.' + (d0 ? new Date(d0.from).toISOString().slice(0, 10) + '_' + new Date(d0.to).toISOString().slice(0, 10) : f.name.toLowerCase());
     var fm = { pr: {} }; try { fm.pr = JSON.parse(store.getItem(prKey) || '{}') || {}; } catch (e) { fm.pr = {}; }
@@ -3227,7 +3229,7 @@ var XLSX={};function make_xlsx_lib(a){a.version="0.18.5",a.style_version="1.2.0"
           '<td class="print-only"><span class="tickbox"></span></td></tr>';
       }).join('') +
       '</tbody><tfoot><tr><td class="no-print"></td><td></td><td><b>Total (' + list.length + ')</b></td><td class="num">' + n2(tot.gross + tot.ssp) + '</td><td class="num">' + n2(tot.gross + tot.ssp) + '</td><td class="num due">' + n2(tot.gross) + '</td>' + SW_COLS.slice(5).map(function (c) { return '<td class="num">' + (c.k === 'ssp' && tot.ssp ? n2(tot.ssp) : '') + '</td>'; }).join('') + '<td class="print-only"></td></tr></tfoot></table></div>' +
-      (left.length ? '<div class="pr-left"><b>Left off this report (paid separately):</b> ' + left.map(function (x) { return esc(x.empNo + ' ' + x.name) + ' &middot; Pre-Tax &pound;' + n2(x.gross) + (sspOf(x) ? ' + SSP &pound;' + n2(sspOf(x).amount) : '') + ' &middot; ' + esc(x.sites.join(', ')) + ' <button type="button" class="linkbtn no-print" data-unskip="' + esc(x.empNo) + '">put back</button>'; }).join('; ') + '</div>' : '') +
+      (left.length ? '<div class="pr-left"><b>Left off this report (paid separately):</b> ' + left.map(function (x) { return esc(x.empNo + ' ' + x.name) + ' &middot; Pre-Tax &pound;' + n2(x.gross) + (sspOf(x) ? ' + SSP &pound;' + n2(sspOf(x).amount) : '') + ' &middot; ' + esc(x.sites.join(', ')) + (ALWAYS_SKIP.indexOf(String(x.empNo)) < 0 ? ' <button type="button" class="linkbtn no-print" data-unskip="' + esc(x.empNo) + '">put back</button>' : ''); }).join('; ') + '</div>' : '') +
       '<p class="muted small pr-key">Laid out like the payroll software\'s report. From the timesheet: <b>Pre-Tax Payment</b> (basic + holiday + memo + redundancy) and Total / Taxable Gross. <b>SSP</b> follows the GOV.UK rules: the lower of &pound;' + Number(state.cfg.sspWeekly || 123.25).toFixed(2) + ' a week or 80% of average weekly earnings, from the first day of a spell of 4 or more days in a row, divided by the days they normally work (* = estimate; hover for how it was worked out). Parental Payments show the ML / PL days, as payroll works those out. Blank columns (tax, NIC, pension, net pay) come from the payroll software. Errors on the sheet are shaded red; hover a row for the hours and sites.</p></div>';
     $$('input[data-pk]', p).forEach(function (cb) { cb.addEventListener('change', function () { if (cb.checked) fm.pr[cb.dataset.pk] = true; else delete fm.pr[cb.dataset.pk]; savePr(); panelPayroll(f, p, out); }); });
     var setSkip = function (n, add) {
