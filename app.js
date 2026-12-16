@@ -432,8 +432,8 @@
     return {
       ref: plain ? x.empNo : esc(x.empNo), name: plain ? x.name : esc(x.name),
       total: plain && !plus ? +g : g + plus, taxable: plain && !plus ? +g : g + plus,
-      pre: plain ? +n2(x.gross) : '<b>' + n2(x.gross) + '</b>',
-      ssp: S ? (plain ? +n2(S.amount) : '<span title="' + esc(sspTip(S)) + '">' + n2(S.amount) + flag + '</span>') : null,
+      pre: plain ? +n2(x.gross) : n2(x.gross),
+      ssp: S ? (plain ? +n2(S.amount) : '<span title="' + esc(sspTip(S)) + '">' + n2(S.amount) + '<span class="no-print">' + flag + '</span></span>') : null,
       parental: par ? (plain ? par + ' days' : '<span class="pr-days">' + par + ' days</span>') : null
     };
   }
@@ -465,7 +465,8 @@
         '<label class="muted small">Order <select class="search" style="width:auto" data-act="prsort">' + [['emp', 'Employee number'], ['name', 'Surname'], ['sheet', 'Sheet order']].map(function (o) { return '<option value="' + o[0] + '"' + ((f.ui.prSort || 'emp') === o[0] ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select></label>' +
         '<span class="pr-space" title="Printed row spacing: set it so the rows line up with the Sage Payment Summary">Row spacing <button class="btn" type="button" data-rowmm="-1" aria-label="Rows closer">&minus;</button><b>' + rowMm().toFixed(1) + ' mm</b><button class="btn" type="button" data-rowmm="1" aria-label="Rows further apart">+</button></span>' +
         '<span class="grow"></span><button class="btn" type="button" data-act="prxlsx">Download (Excel)</button><button class="btn primary" type="button" data-act="prprint">Print payroll report</button></div></div>' +
-      '<div class="pr-doc"><div class="pr-head"><div><b>Expected pay from timesheet</b> &middot; compare with Sage Payment Summary (Part 1)</div><div class="muted small">' + esc(fileTxt) + (range ? ' &middot; ' + esc(range) : '') + (sites ? ' &middot; ' + esc(sites) : '') + ' &middot; printed ' + esc(fmtDateTime(Date.now())) + (errTotal ? ' &middot; <b class="bad-ink">' + errTotal + ' error(s) still to fix on the sheet</b>' : '') + '</div></div>' +
+      '<div class="pr-doc"><div class="pr-head sage-head"><div class="sage-l">' + esc(sites || fileTxt) + '<br>Pay period: ' + esc(range) + '</div><div class="sage-c"><b>Payment Summary (Part 1)</b><br>Expected from timesheet</div><div class="sage-r">Date: ' + esc(new Date().toLocaleDateString('en-GB')) + '<br>' + esc(fileTxt) + '</div></div>' +
+        (errTotal ? '<div class="small bad-ink no-print" style="margin:0 0 8px"><b>' + errTotal + ' error(s) still to fix on the sheet</b></div>' : '') +
       '<div class="table-wrap"><table class="tbl pr pr-sw"><thead><tr><th class="no-print">Matches</th>' + SW_COLS.map(function (c) { return '<th class="' + (c.num ? 'num' : '') + (c.k === 'pre' ? ' due' : '') + '">' + c.h + '</th>'; }).join('') + '<th class="print-only">&#10003;</th></tr></thead><tbody>' +
       list.map(function (x) {
         var key = x.empNo || x.full, on = !!fm.pr[key], v = swRow(x);
@@ -483,7 +484,7 @@
       }).join('') +
       '</tbody><tfoot><tr><td class="no-print"></td><td></td><td><b>Total (' + list.length + ')</b></td><td class="num">' + n2(tot.gross + tot.ssp) + '</td><td class="num">' + n2(tot.gross + tot.ssp) + '</td><td class="num due">' + n2(tot.gross) + '</td>' + SW_COLS.slice(5).map(function (c) { return '<td class="num">' + (c.k === 'ssp' && tot.ssp ? n2(tot.ssp) : '') + '</td>'; }).join('') + '<td class="print-only"></td></tr></tfoot></table></div>' +
       (left.length ? '<div class="pr-left"><b>Left off this report (paid separately):</b> ' + left.map(function (x) { return esc(x.empNo + ' ' + x.name) + ' &middot; Pre-Tax &pound;' + n2(x.gross) + (sspOf(x) ? ' + SSP &pound;' + n2(sspOf(x).amount) : '') + ' &middot; ' + esc(x.sites.join(', ')) + (ALWAYS_SKIP.indexOf(String(x.empNo)) < 0 ? ' <button type="button" class="linkbtn no-print" data-unskip="' + esc(x.empNo) + '">put back</button>' : ''); }).join('; ') + '</div>' : '') +
-      '<p class="muted small pr-key">Laid out like the Sage 50 Payroll Payment Summary (Part 1) report. From the timesheet: <b>Pre-Tax Payment</b> (basic + holiday + memo + redundancy) and Total / Taxable Gross. <b>SSP</b> follows the GOV.UK rules: the lower of &pound;' + Number(state.cfg.sspWeekly || 123.25).toFixed(2) + ' a week or 80% of average weekly earnings, from the first day of a spell of 4 or more days in a row, divided by the days they normally work (* = estimate; hover for how it was worked out). Parental Payments show the ML / PL days, as payroll works those out. Blank columns (tax, NIC, pension, net pay) come from the payroll software. Errors on the sheet are shaded red; hover a row for the hours and sites.</p></div>';
+      '<p class="muted small pr-key no-print">Laid out like the Sage 50 Payroll Payment Summary (Part 1) report. From the timesheet: <b>Pre-Tax Payment</b> (basic + holiday + memo + redundancy) and Total / Taxable Gross. <b>SSP</b> follows the GOV.UK rules: the lower of &pound;' + Number(state.cfg.sspWeekly || 123.25).toFixed(2) + ' a week or 80% of average weekly earnings, from the first day of a spell of 4 or more days in a row, divided by the days they normally work (* = estimate; hover for how it was worked out). Parental Payments show the ML / PL days, as payroll works those out. Blank columns (tax, NIC, pension, net pay) come from the payroll software. Errors on the sheet are shaded red; hover a row for the hours and sites.</p></div>';
     $$('input[data-pk]', p).forEach(function (cb) { cb.addEventListener('change', function () { if (cb.checked) fm.pr[cb.dataset.pk] = true; else delete fm.pr[cb.dataset.pk]; savePr(); panelPayroll(f, p, out); }); });
     document.body.style.setProperty('--pr-row', rowMm() + 'mm');
     $$('[data-rowmm]', p).forEach(function (b) { b.addEventListener('click', function () {

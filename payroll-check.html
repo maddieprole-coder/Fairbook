@@ -366,13 +366,28 @@ table.grid { border-collapse: separate; border-spacing: 0; font-size: 12px; font
   body.print-payroll .tbl.pr-sw { font-family: Arial, Helvetica, sans-serif; font-size: min(8pt, calc(var(--pr-row, 3.9mm) * 0.73)); }
   body.print-payroll .tbl.pr-sw tbody td, body.print-payroll .tbl.pr-sw tfoot td { height: var(--pr-row, 3.9mm); line-height: var(--pr-row, 3.9mm); padding: 0 4px; overflow: hidden; }
   body.print-payroll .tbl.pr-sw tbody td { border: 0; }
-  body.print-payroll .tbl.pr-sw tbody tr:nth-child(5n) td { background: linear-gradient(to top, #aaa 0.25mm, transparent 0.25mm) !important; -webkit-print-color-adjust: exact; print-color-adjust: exact; } /* a faint line every 5 rows, without changing the row height */
   body.print-payroll .tbl.pr-sw .tickbox { width: calc(var(--pr-row, 3.9mm) * 0.6); height: calc(var(--pr-row, 3.9mm) * 0.6); }
   body.print-payroll .tbl.pr-sw tr.rowbad td { background: none; }
 }
 
 .pr-space { display: inline-flex; align-items: center; gap: 4px; }
 .pr-space b { min-width: 52px; text-align: center; font-variant-numeric: tabular-nums; }
+
+/* Sage 50 Payroll Payment Summary look: plain page, no box, no shading, a rule under the headings and above the totals */
+.sage-head { display: grid; grid-template-columns: 1fr auto 1fr; align-items: start; gap: 12px; font-family: Arial, Helvetica, sans-serif; font-size: 12px; margin: 0 0 10px; }
+.sage-head .sage-c { text-align: center; font-size: 13px; }
+.sage-head .sage-r { text-align: right; }
+.page-report .pr-doc .table-wrap { border: 0; box-shadow: none; border-radius: 0; background: none; }
+.tbl.pr-sw, .tbl.pr-sw td, .tbl.pr-sw th { background: transparent; }
+.tbl.pr-sw .due { background: transparent; }
+.tbl.pr-sw tfoot td { border-top: 1px solid var(--ink); font-weight: 400; }
+.tbl.pr-sw tfoot td b { font-weight: 400; }
+@media print {
+  body.print-payroll .tbl.pr-sw .print-only { display: none !important; }
+  body.print-payroll .pr-left { font-family: Arial, Helvetica, sans-serif; font-size: 8pt; margin-top: 4mm; }
+  body.print-payroll .sage-head { font-size: 8pt; }
+  body.print-payroll .sage-head .sage-c { font-size: 10pt; }
+}
 
 </style>
 </head>
@@ -3186,8 +3201,8 @@ var XLSX={};function make_xlsx_lib(a){a.version="0.18.5",a.style_version="1.2.0"
     return {
       ref: plain ? x.empNo : esc(x.empNo), name: plain ? x.name : esc(x.name),
       total: plain && !plus ? +g : g + plus, taxable: plain && !plus ? +g : g + plus,
-      pre: plain ? +n2(x.gross) : '<b>' + n2(x.gross) + '</b>',
-      ssp: S ? (plain ? +n2(S.amount) : '<span title="' + esc(sspTip(S)) + '">' + n2(S.amount) + flag + '</span>') : null,
+      pre: plain ? +n2(x.gross) : n2(x.gross),
+      ssp: S ? (plain ? +n2(S.amount) : '<span title="' + esc(sspTip(S)) + '">' + n2(S.amount) + '<span class="no-print">' + flag + '</span></span>') : null,
       parental: par ? (plain ? par + ' days' : '<span class="pr-days">' + par + ' days</span>') : null
     };
   }
@@ -3219,7 +3234,8 @@ var XLSX={};function make_xlsx_lib(a){a.version="0.18.5",a.style_version="1.2.0"
         '<label class="muted small">Order <select class="search" style="width:auto" data-act="prsort">' + [['emp', 'Employee number'], ['name', 'Surname'], ['sheet', 'Sheet order']].map(function (o) { return '<option value="' + o[0] + '"' + ((f.ui.prSort || 'emp') === o[0] ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select></label>' +
         '<span class="pr-space" title="Printed row spacing: set it so the rows line up with the Sage Payment Summary">Row spacing <button class="btn" type="button" data-rowmm="-1" aria-label="Rows closer">&minus;</button><b>' + rowMm().toFixed(1) + ' mm</b><button class="btn" type="button" data-rowmm="1" aria-label="Rows further apart">+</button></span>' +
         '<span class="grow"></span><button class="btn" type="button" data-act="prxlsx">Download (Excel)</button><button class="btn primary" type="button" data-act="prprint">Print payroll report</button></div></div>' +
-      '<div class="pr-doc"><div class="pr-head"><div><b>Expected pay from timesheet</b> &middot; compare with Sage Payment Summary (Part 1)</div><div class="muted small">' + esc(fileTxt) + (range ? ' &middot; ' + esc(range) : '') + (sites ? ' &middot; ' + esc(sites) : '') + ' &middot; printed ' + esc(fmtDateTime(Date.now())) + (errTotal ? ' &middot; <b class="bad-ink">' + errTotal + ' error(s) still to fix on the sheet</b>' : '') + '</div></div>' +
+      '<div class="pr-doc"><div class="pr-head sage-head"><div class="sage-l">' + esc(sites || fileTxt) + '<br>Pay period: ' + esc(range) + '</div><div class="sage-c"><b>Payment Summary (Part 1)</b><br>Expected from timesheet</div><div class="sage-r">Date: ' + esc(new Date().toLocaleDateString('en-GB')) + '<br>' + esc(fileTxt) + '</div></div>' +
+        (errTotal ? '<div class="small bad-ink no-print" style="margin:0 0 8px"><b>' + errTotal + ' error(s) still to fix on the sheet</b></div>' : '') +
       '<div class="table-wrap"><table class="tbl pr pr-sw"><thead><tr><th class="no-print">Matches</th>' + SW_COLS.map(function (c) { return '<th class="' + (c.num ? 'num' : '') + (c.k === 'pre' ? ' due' : '') + '">' + c.h + '</th>'; }).join('') + '<th class="print-only">&#10003;</th></tr></thead><tbody>' +
       list.map(function (x) {
         var key = x.empNo || x.full, on = !!fm.pr[key], v = swRow(x);
@@ -3237,7 +3253,7 @@ var XLSX={};function make_xlsx_lib(a){a.version="0.18.5",a.style_version="1.2.0"
       }).join('') +
       '</tbody><tfoot><tr><td class="no-print"></td><td></td><td><b>Total (' + list.length + ')</b></td><td class="num">' + n2(tot.gross + tot.ssp) + '</td><td class="num">' + n2(tot.gross + tot.ssp) + '</td><td class="num due">' + n2(tot.gross) + '</td>' + SW_COLS.slice(5).map(function (c) { return '<td class="num">' + (c.k === 'ssp' && tot.ssp ? n2(tot.ssp) : '') + '</td>'; }).join('') + '<td class="print-only"></td></tr></tfoot></table></div>' +
       (left.length ? '<div class="pr-left"><b>Left off this report (paid separately):</b> ' + left.map(function (x) { return esc(x.empNo + ' ' + x.name) + ' &middot; Pre-Tax &pound;' + n2(x.gross) + (sspOf(x) ? ' + SSP &pound;' + n2(sspOf(x).amount) : '') + ' &middot; ' + esc(x.sites.join(', ')) + (ALWAYS_SKIP.indexOf(String(x.empNo)) < 0 ? ' <button type="button" class="linkbtn no-print" data-unskip="' + esc(x.empNo) + '">put back</button>' : ''); }).join('; ') + '</div>' : '') +
-      '<p class="muted small pr-key">Laid out like the Sage 50 Payroll Payment Summary (Part 1) report. From the timesheet: <b>Pre-Tax Payment</b> (basic + holiday + memo + redundancy) and Total / Taxable Gross. <b>SSP</b> follows the GOV.UK rules: the lower of &pound;' + Number(state.cfg.sspWeekly || 123.25).toFixed(2) + ' a week or 80% of average weekly earnings, from the first day of a spell of 4 or more days in a row, divided by the days they normally work (* = estimate; hover for how it was worked out). Parental Payments show the ML / PL days, as payroll works those out. Blank columns (tax, NIC, pension, net pay) come from the payroll software. Errors on the sheet are shaded red; hover a row for the hours and sites.</p></div>';
+      '<p class="muted small pr-key no-print">Laid out like the Sage 50 Payroll Payment Summary (Part 1) report. From the timesheet: <b>Pre-Tax Payment</b> (basic + holiday + memo + redundancy) and Total / Taxable Gross. <b>SSP</b> follows the GOV.UK rules: the lower of &pound;' + Number(state.cfg.sspWeekly || 123.25).toFixed(2) + ' a week or 80% of average weekly earnings, from the first day of a spell of 4 or more days in a row, divided by the days they normally work (* = estimate; hover for how it was worked out). Parental Payments show the ML / PL days, as payroll works those out. Blank columns (tax, NIC, pension, net pay) come from the payroll software. Errors on the sheet are shaded red; hover a row for the hours and sites.</p></div>';
     $$('input[data-pk]', p).forEach(function (cb) { cb.addEventListener('change', function () { if (cb.checked) fm.pr[cb.dataset.pk] = true; else delete fm.pr[cb.dataset.pk]; savePr(); panelPayroll(f, p, out); }); });
     document.body.style.setProperty('--pr-row', rowMm() + 'mm');
     $$('[data-rowmm]', p).forEach(function (b) { b.addEventListener('click', function () {

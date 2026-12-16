@@ -357,10 +357,25 @@ table.grid { border-collapse: separate; border-spacing: 0; font-size: 12px; font
   body.print-payroll .tbl.pr-sw { font-family: Arial, Helvetica, sans-serif; font-size: min(8pt, calc(var(--pr-row, 3.9mm) * 0.73)); }
   body.print-payroll .tbl.pr-sw tbody td, body.print-payroll .tbl.pr-sw tfoot td { height: var(--pr-row, 3.9mm); line-height: var(--pr-row, 3.9mm); padding: 0 4px; overflow: hidden; }
   body.print-payroll .tbl.pr-sw tbody td { border: 0; }
-  body.print-payroll .tbl.pr-sw tbody tr:nth-child(5n) td { background: linear-gradient(to top, #aaa 0.25mm, transparent 0.25mm) !important; -webkit-print-color-adjust: exact; print-color-adjust: exact; } /* a faint line every 5 rows, without changing the row height */
   body.print-payroll .tbl.pr-sw .tickbox { width: calc(var(--pr-row, 3.9mm) * 0.6); height: calc(var(--pr-row, 3.9mm) * 0.6); }
   body.print-payroll .tbl.pr-sw tr.rowbad td { background: none; }
 }
 
 .pr-space { display: inline-flex; align-items: center; gap: 4px; }
 .pr-space b { min-width: 52px; text-align: center; font-variant-numeric: tabular-nums; }
+
+/* Sage 50 Payroll Payment Summary look: plain page, no box, no shading, a rule under the headings and above the totals */
+.sage-head { display: grid; grid-template-columns: 1fr auto 1fr; align-items: start; gap: 12px; font-family: Arial, Helvetica, sans-serif; font-size: 12px; margin: 0 0 10px; }
+.sage-head .sage-c { text-align: center; font-size: 13px; }
+.sage-head .sage-r { text-align: right; }
+.page-report .pr-doc .table-wrap { border: 0; box-shadow: none; border-radius: 0; background: none; }
+.tbl.pr-sw, .tbl.pr-sw td, .tbl.pr-sw th { background: transparent; }
+.tbl.pr-sw .due { background: transparent; }
+.tbl.pr-sw tfoot td { border-top: 1px solid var(--ink); font-weight: 400; }
+.tbl.pr-sw tfoot td b { font-weight: 400; }
+@media print {
+  body.print-payroll .tbl.pr-sw .print-only { display: none !important; }
+  body.print-payroll .pr-left { font-family: Arial, Helvetica, sans-serif; font-size: 8pt; margin-top: 4mm; }
+  body.print-payroll .sage-head { font-size: 8pt; }
+  body.print-payroll .sage-head .sage-c { font-size: 10pt; }
+}
