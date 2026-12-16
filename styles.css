@@ -353,11 +353,12 @@ table.grid { border-collapse: separate; border-spacing: 0; font-size: 12px; font
 .tbl.pr-sw tr:hover .pr-skip { opacity: 1; }
 .pr-left { margin: 10px 0 0; font-size: 12.5px; }
 @media print {
-  body.print-payroll .tbl.pr-sw { font-size: calc(var(--pr-row, 3.8mm) * 0.62); }
-  body.print-payroll .tbl.pr-sw tbody td, body.print-payroll .tbl.pr-sw tfoot td { height: var(--pr-row, 3.8mm); line-height: var(--pr-row, 3.8mm); padding: 0 4px; overflow: hidden; }
+  /* Sage 50 Payroll Payment Summary: Arial 8 pt, rows about 3.9 mm apart */
+  body.print-payroll .tbl.pr-sw { font-family: Arial, Helvetica, sans-serif; font-size: min(8pt, calc(var(--pr-row, 3.9mm) * 0.73)); }
+  body.print-payroll .tbl.pr-sw tbody td, body.print-payroll .tbl.pr-sw tfoot td { height: var(--pr-row, 3.9mm); line-height: var(--pr-row, 3.9mm); padding: 0 4px; overflow: hidden; }
   body.print-payroll .tbl.pr-sw tbody td { border: 0; }
   body.print-payroll .tbl.pr-sw tbody tr:nth-child(5n) td { background: linear-gradient(to top, #aaa 0.25mm, transparent 0.25mm) !important; -webkit-print-color-adjust: exact; print-color-adjust: exact; } /* a faint line every 5 rows, without changing the row height */
-  body.print-payroll .tbl.pr-sw .tickbox { width: calc(var(--pr-row, 3.8mm) * 0.6); height: calc(var(--pr-row, 3.8mm) * 0.6); }
+  body.print-payroll .tbl.pr-sw .tickbox { width: calc(var(--pr-row, 3.9mm) * 0.6); height: calc(var(--pr-row, 3.9mm) * 0.6); }
   body.print-payroll .tbl.pr-sw tr.rowbad td { background: none; }
 }
 

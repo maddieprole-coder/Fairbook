@@ -26,7 +26,7 @@
     sickRunDays: 4,             // S on this many days in a row = SSP / fit note review
     sickNoteDays: 5,            // a sickness spell longer than this many calendar days needs a sick note
     sspWeekly: 123.25,          // SSP weekly rate (GOV.UK, from 6 April 2026); SSP is this or 80% of average weekly earnings, whichever is lower
-    reportRowMm: 3.8,           // printed payroll report: height of each row in mm (to match the payroll software's report)
+    reportRowMm: 3.9,           // printed payroll report: row height in mm (Sage 50 Payroll Payment Summary, Arial 8 pt)
     reportSkip: '',             // employee numbers left off the payroll report (paid separately)
     monthlyCount: 4,            // end-of-row monthly total columns
     overrideEmpNo: '',          // column letters, blank = automatic
