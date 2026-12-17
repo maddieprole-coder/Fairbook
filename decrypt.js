@@ -149,12 +149,59 @@
     return out;
   }
 
+  // ---------- putting the password back on ----------
+  // Agile encryption (AES-256, SHA-512), as Excel does it. The new file reuses the container of the
+  // password-protected original, so everything Excel keeps around the encrypted workbook stays the same.
+  function rnd(n) { var o = new Uint8Array(n); crypto.getRandomValues(o); return o; }
+  function b64e(u8) { var s = ''; for (var i = 0; i < u8.length; i++) s += String.fromCharCode(u8[i]); return btoa(s); }
+  async function aesCbcEncryptNoPad(keyBytes, iv, data) {
+    var key = await subtle.importKey('raw', keyBytes, { name: 'AES-CBC' }, false, ['encrypt']);
+    var padded = data.length % 16 ? concat(data, new Uint8Array(16 - data.length % 16)) : data;
+    return new Uint8Array(await subtle.encrypt({ name: 'AES-CBC', iv: iv }, key, padded)).slice(0, padded.length);
+  }
+  async function encrypt(CFB, plain, password, original) {
+    if (!subtle) throw new Error('This browser cannot put the password back on here. Open the page over https (e.g. GitHub Pages).');
+    var H = function (x) { return sha512(x); };
+    var keySalt = rnd(16), pwSalt = rnd(16), secret = rnd(32), verifier = rnd(16), hmacKey = rnd(64);
+    var h = H(concat(pwSalt, utf16le(password)));
+    for (var i = 0; i < 100000; i++) h = H(concat(u32le(i), h));
+    var derive = function (block) { return fit(H(concat(h, new Uint8Array(block))), 32, 0x36); };
+    var ivFor = function (block) { return fit(H(concat(keySalt, new Uint8Array(block))), 16, 0x36); };
+    // the workbook, in 4096-byte pieces
+    var size = plain.length, parts = [new Uint8Array([size & 0xff, (size >>> 8) & 0xff, (size >>> 16) & 0xff, (size >>> 24) & 0xff, 0, 0, 0, 0])];
+    for (var seg = 0, off = 0; off < size; seg++, off += 4096) {
+      parts.push(await aesCbcEncryptNoPad(secret, fit(H(concat(keySalt, u32le(seg))), 16, 0x36), plain.slice(off, Math.min(off + 4096, size))));
+    }
+    var total = parts.reduce(function (t, p) { return t + p.length; }, 0), pkg = new Uint8Array(total), pos = 0;
+    parts.forEach(function (p) { pkg.set(p, pos); pos += p.length; });
+    var hk = await subtle.importKey('raw', hmacKey, { name: 'HMAC', hash: 'SHA-512' }, false, ['sign']);
+    var hmac = new Uint8Array(await subtle.sign('HMAC', hk, pkg));
+    var encHmacKey = await aesCbcEncryptNoPad(secret, ivFor([0x5f, 0xb2, 0xad, 0x01, 0x0c, 0xb9, 0xe1, 0xf6]), hmacKey);
+    var encHmacVal = await aesCbcEncryptNoPad(secret, ivFor([0xa0, 0x67, 0x7f, 0x02, 0xb2, 0x2c, 0x84, 0x33]), hmac);
+    var encVerIn = await aesCbcEncryptNoPad(derive([0xfe, 0xa7, 0xd2, 0x76, 0x3b, 0x4b, 0x9e, 0x79]), pwSalt, verifier);
+    var encVerHash = await aesCbcEncryptNoPad(derive([0xd7, 0xaa, 0x0f, 0x6d, 0x30, 0x61, 0x34, 0x4e]), pwSalt, H(verifier));
+    var encKey = await aesCbcEncryptNoPad(derive([0x14, 0x6e, 0x0b, 0xe7, 0xab, 0xac, 0xd0, 0xd6]), pwSalt, secret);
+    var common = 'blockSize="16" keyBits="256" hashSize="64" cipherAlgorithm="AES" cipherChaining="ChainingModeCBC" hashAlgorithm="SHA512"';
+    var xml = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\r\n<encryption xmlns="http://schemas.microsoft.com/office/2006/encryption" xmlns:p="http://schemas.microsoft.com/office/2006/keyEncryptor/password" xmlns:c="http://schemas.microsoft.com/office/2006/keyEncryptor/certificate">' +
+      '<keyData saltSize="16" ' + common + ' saltValue="' + b64e(keySalt) + '"/>' +
+      '<dataIntegrity encryptedHmacKey="' + b64e(encHmacKey) + '" encryptedHmacValue="' + b64e(encHmacVal) + '"/>' +
+      '<keyEncryptors><keyEncryptor uri="http://schemas.microsoft.com/office/2006/keyEncryptor/password"><p:encryptedKey spinCount="100000" saltSize="16" ' + common +
+      ' saltValue="' + b64e(pwSalt) + '" encryptedVerifierHashInput="' + b64e(encVerIn) + '" encryptedVerifierHashValue="' + b64e(encVerHash) + '" encryptedKeyValue="' + b64e(encKey) + '"/></keyEncryptor></keyEncryptors></encryption>';
+    var info = concat(new Uint8Array([4, 0, 4, 0, 0x40, 0, 0, 0]), new TextEncoder().encode(xml));
+    var cfb = CFB.read(original, { type: 'array' });
+    var infoE = CFB.find(cfb, 'EncryptionInfo'), pkgE = CFB.find(cfb, 'EncryptedPackage');
+    if (!infoE || !pkgE) throw new Error('The original is not a password-protected workbook.');
+    infoE.content = info; infoE.size = info.length;
+    pkgE.content = pkg; pkgE.size = pkg.length;
+    return new Uint8Array(CFB.write(cfb, { type: 'array', fileType: 'cfb' }));
+  }
+
   function isEncrypted(CFB, bytes) {
     if (!(bytes[0] === 0xd0 && bytes[1] === 0xcf && bytes[2] === 0x11 && bytes[3] === 0xe0)) return false;
     try { var c = CFB.read(bytes, { type: 'array' }); return !!CFB.find(c, 'EncryptedPackage'); } catch (e) { return false; }
   }
 
-  var api = { decrypt: decrypt, isEncrypted: isEncrypted, sha512: sha512 };
+  var api = { decrypt: decrypt, encrypt: encrypt, isEncrypted: isEncrypted, sha512: sha512 };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.OfficeDecrypt = api;
 })(typeof window !== 'undefined' ? window : this);

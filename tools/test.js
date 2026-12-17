@@ -259,8 +259,57 @@ ok(th('Summary!AI7', /Difference shows/), 'Summary difference formula');
     ok(CB.evaluate('SUM(A1:A2)+A3*2', { A1: { t: 'n', v: 1 }, A2: { t: 's', v: 'H' }, A3: { t: 'n', v: 4 } }, XLSX).v === 9, 'formulas are worked out the way Excel does (SUM skips text)');
     ok(CB.evaluate('A1+A2', { A1: { t: 'n', v: 1 }, A2: { t: 's', v: 'H' } }, XLSX).err === true, 'text in a sum with + is an error, as in Excel');
   }
+  // ---------- next period ----------
+  let npAsync = Promise.resolve();
+  {
+    const NP = require(path.join(__dirname, '..', 'nextperiod.js'));
+    const DEC = require(path.join(__dirname, '..', 'decrypt.js'));
+    // the demo workbook, with two notes on the Client tab added
+    const wb0 = XLSX.read(fs.readFileSync(path.join(__dirname, '..', 'samples', 'demo-timesheet-clean-4Apr-1May.xlsx')), { cellFormula: true, cellStyles: true });
+    const c0 = wb0.Sheets.Client;
+    c0.I4.c = [{ a: 'Manager', t: 'Late in' }]; c0.J5 = c0.J5 || { t: 'n', v: 6 }; c0.J5.c = [{ a: 'Manager', t: 'Swapped shift' }];
+    const src = new Uint8Array(XLSX.write(wb0, { type: 'array', bookType: 'xlsx' }));
+    const before = XLSX.read(src, { cellFormula: true });
+    const holBefore = Object.keys(before.Sheets.Client).filter((k) => /^AU\d+$/.test(k) && before.Sheets.Client[k].t === 'n' && !before.Sheets.Client[k].f).length;
+    const r = NP.roll(XLSX, src, { fileName: 'Period 1 North Wing 4Apr - 1May.xlsx', today: Date.UTC(2026, 4, 3) });
+    const after = XLSX.read(r.bytes, { cellFormula: true }), ws = after.Sheets.Client, old = before.Sheets.Client;
+    ok(r.name === 'Period 2 North Wing 2May - 29May.xlsx', 'next period file name: period number and dates move on (' + r.name + ')');
+    ok(NP.iso(r.from) === '2026-04-04' && NP.iso(r.newFrom) === '2026-05-02' && NP.iso(r.newTo) === '2026-05-29', 'next period starts the day after this one ends');
+    ok(ws.G3.v === 'Sat 2nd May' && ws.J3.v === 'Tues 5th May' && ws.AQ3.v === 'Fri 29th May', 'day headings show the new dates, written the same way');
+    ok(holBefore > 0 && r.counts.hol === holBefore && Object.keys(ws).every((k) => !/^AU\d+$/.test(k) || ws[k].f || ws[k].v == null || /HOL/.test(ws[k].v)), 'holiday hours are emptied');
+    ok(r.counts.memo > 0 && Object.keys(ws).every((k) => !/^AX\d+$/.test(k) || ws[k].f || ws[k].v == null || /MEMO/.test(ws[k].v)), 'memo amounts are emptied');
+    ok(r.counts.comments === 2 && !Object.keys(ws).some((k) => ws[k] && ws[k].c), 'comments on the Client tab are removed');
+    // nothing else changes, and every formula that used an emptied cell shows the figure Excel would give
+    let other = 0, stale = 0;
+    Object.keys(old).forEach((k) => {
+      if (k[0] === '!') return;
+      const a = old[k], b = ws[k] || {}, col = k.replace(/\d+/g, ''), row = +k.replace(/\D+/g, '');
+      if ((old['A' + row] && old['A' + row].v === 'Cost Centre') || ((col === 'AU' || col === 'AX') && !a.f)) return; // header rows hold the dates
+      if (a.f !== b.f) other++;
+      else if (!a.f && a.v !== b.v) other++;
+    });
+    const CB = require(path.join(__dirname, '..', 'combine.js'));
+    Object.keys(ws).forEach((k) => { if (k[0] === '!' || !ws[k].f) return; const e = CB.evaluate(ws[k].f, ws, XLSX); if (e && !e.err && ws[k].t === 'n' && Math.abs(e.v - ws[k].v) > 1e-9) stale++; });
+    ok(other === 0, 'hours, rates, names and formulas are left exactly as they were');
+    ok(stale === 0 && r.recalculated > 0, 'figures that used holiday hours or memos are worked out again (' + r.recalculated + ')');
+    ok(XLSX.utils.sheet_to_csv(after.Sheets.Summary) !== '' && after.SheetNames.join() === before.SheetNames.join(), 'the other tabs are still there');
+    ok(NP.parseLabel(' Fri 10th Apr').d === 10 && NP.formatLabel(Date.UTC(2027, 0, 1), { wd: 'short', mo: 'full', ord: true, year: 0 }) === 'Fri 1st January', 'day headings are read and written like the sheet');
+    ok(NP.nextName('Period_13_BQ_6Feb_-_5Mar.xlsx', null, Date.UTC(2027, 2, 6), Date.UTC(2027, 3, 2), null) === 'Period_1_BQ_6Mar_-_2Apr.xlsx', 'after period 13 comes period 1');
+    const rc = NP.roll(XLSX, new Uint8Array(fs.readFileSync(path.join(__dirname, '..', 'samples', 'demo-timesheet-errors-4Apr-1May.xlsx'))), { fileName: 'x.xlsx', today: Date.UTC(2026, 4, 3), clearCodes: true });
+    ok(rc.counts.codes > 0 && rc.oddHeadings, 'day codes can be emptied too, and an odd day heading is outvoted by the rest');
+    const rj = NP.roll(XLSX, src, { fileName: 'x.xlsx', from: Date.UTC(2026, 11, 12) });
+    const cj = PC.runChecks(XLSX, XLSX.read(rj.bytes, { cellFormula: true, cellDates: true }), {}, { fileName: 'x.xlsx', modified: Date.UTC(2026, 11, 17) });
+    ok(XLSX.read(rj.bytes).Sheets.Client.AK3.v === 'Sat 2nd Jan' && !cj.issues.some((i) => /Date header/.test(i.col || '') || /day headers? (are wrong|jump)/i.test(i.msg)) && cj.dateRange.to.toISOString().slice(0, 10) === '2027-01-08', 'a period running from December into January is read with the right years');
+    // the same password goes back on
+    const z = XLSX.CFB.utils.cfb_new(); XLSX.CFB.utils.cfb_add(z, 'EncryptionInfo', new Uint8Array(8)); XLSX.CFB.utils.cfb_add(z, 'EncryptedPackage', new Uint8Array(8));
+    const shell = new Uint8Array(XLSX.CFB.write(z, { type: 'array', fileType: 'cfb' }));
+    npAsync = DEC.encrypt(XLSX.CFB, r.bytes, 'Test-Pa55', shell)
+      .then((enc) => DEC.isEncrypted(XLSX.CFB, enc) ? DEC.decrypt(XLSX.CFB, enc, 'Test-Pa55') : null)
+      .then((back) => ok(back && Buffer.compare(Buffer.from(back), Buffer.from(r.bytes)) === 0, 'the new workbook gets the same password back'))
+      .catch((e) => ok(false, 'the new workbook gets the same password back: ' + e.message));
+  }
   const PDFLib = require(path.join(__dirname, '..', 'vendor', 'pdf-lib.min.js'));
-  Promise.resolve(HF.buildSitePdf(PDFLib, { site: 'North Wing', period: '4 Apr 2026 - 1 May 2026', checkedBy: 'MP', printedAt: '10 Dec 2026',
+  npAsync.then(() => HF.buildSitePdf(PDFLib, { site: 'North Wing', period: '4 Apr 2026 - 1 May 2026', checkedBy: 'MP', printedAt: '10 Dec 2026',
     people: [{ name: 'Tom Okafor', empNo: '200102', dates: 'Mon 20 - Fri 24 Apr', status: 'Checked 10 Dec 2026' }],
     forms: [{ fileName: 'tom.txt', kind: 'docx', text: 'Annual leave request\nTom Okafor', stamp: ['10 Dec 2026 | by MP', 'Matches timesheet', 'North Wing'] }] }))
     .then((bytes) => ok(bytes.length > 1000 && String.fromCharCode.apply(null, bytes.slice(0, 5)) === '%PDF-', 'signed site PDF is built'))

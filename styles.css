@@ -268,7 +268,7 @@ table.grid { border-collapse: separate; border-spacing: 0; font-size: 12px; font
 
 /* page switcher */
 .pages { display: flex; gap: 4px; background: var(--surface-2); border: 1px solid var(--line); border-radius: 999px; padding: 3px; }
-.pages a { padding: 6px 14px; border-radius: 999px; color: var(--ink-2); text-decoration: none; font-weight: 600; font-size: 14px; }
+.pages a { padding: 6px 14px; border-radius: 999px; white-space: nowrap; color: var(--ink-2); text-decoration: none; font-weight: 600; font-size: 14px; }
 .pages a:hover { color: var(--ink); }
 .pages a.on { background: var(--accent); color: var(--accent-ink); }
 .report-intro { max-width: 760px; margin: 0 auto; }
@@ -338,6 +338,13 @@ table.grid { border-collapse: separate; border-spacing: 0; font-size: 12px; font
 .cb-move .iconbtn[disabled] { opacity: .3; cursor: default; }
 .cb-kept { margin: 12px 0; }
 .cb-kept summary { cursor: pointer; font-weight: 600; margin-bottom: 8px; }
+
+/* next period */
+.np-set { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; margin: 12px 0; padding: 10px 14px; border: 1px solid var(--line); border-radius: 10px; }
+.np-set label { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; }
+.np-set input[type=number] { width: 4.5em; }
+.np-set .np-codes { font-weight: 400; flex-basis: 100%; }
+.nextp .notes { margin: 6px 0 0; padding-left: 18px; color: var(--muted); }
 
 /* payroll report laid out like the payroll software's report */
 .tbl.pr-sw { font-family: Arial, Helvetica, sans-serif; font-size: 12.5px; }

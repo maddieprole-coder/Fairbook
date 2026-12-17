@@ -277,7 +277,7 @@ table.grid { border-collapse: separate; border-spacing: 0; font-size: 12px; font
 
 /* page switcher */
 .pages { display: flex; gap: 4px; background: var(--surface-2); border: 1px solid var(--line); border-radius: 999px; padding: 3px; }
-.pages a { padding: 6px 14px; border-radius: 999px; color: var(--ink-2); text-decoration: none; font-weight: 600; font-size: 14px; }
+.pages a { padding: 6px 14px; border-radius: 999px; white-space: nowrap; color: var(--ink-2); text-decoration: none; font-weight: 600; font-size: 14px; }
 .pages a:hover { color: var(--ink); }
 .pages a.on { background: var(--accent); color: var(--accent-ink); }
 .report-intro { max-width: 760px; margin: 0 auto; }
@@ -348,6 +348,13 @@ table.grid { border-collapse: separate; border-spacing: 0; font-size: 12px; font
 .cb-kept { margin: 12px 0; }
 .cb-kept summary { cursor: pointer; font-weight: 600; margin-bottom: 8px; }
 
+/* next period */
+.np-set { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; margin: 12px 0; padding: 10px 14px; border: 1px solid var(--line); border-radius: 10px; }
+.np-set label { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; }
+.np-set input[type=number] { width: 4.5em; }
+.np-set .np-codes { font-weight: 400; flex-basis: 100%; }
+.nextp .notes { margin: 6px 0 0; padding-left: 18px; color: var(--muted); }
+
 /* payroll report laid out like the payroll software's report */
 .tbl.pr-sw { font-family: Arial, Helvetica, sans-serif; font-size: 12.5px; }
 .tbl.pr-sw th { background: var(--surface); color: var(--ink); vertical-align: bottom; line-height: 1.15; border-bottom: 1px solid var(--ink); }
@@ -405,6 +412,7 @@ table.grid { border-collapse: separate; border-spacing: 0; font-size: 12px; font
     <a href="#report" data-page="report">Payroll report</a>
     <a href="#sick" data-page="sick">Sickness</a>
     <a href="#combine" data-page="combine">Combine sheets</a>
+    <a href="#next" data-page="next">Next period</a>
   </nav>
   <nav class="top-actions">
     <button class="btn ghost" id="btnHistory" type="button"><svg viewBox="0 0 24 24" class="ico"><path d="M12 8v4l3 2M3.05 11a9 9 0 1 1 .5 4M3 4v5h5"/></svg>Sign-off history <span class="pill" id="histCount">0</span></button>
@@ -442,6 +450,17 @@ table.grid { border-collapse: separate; border-spacing: 0; font-size: 12px; font
         <li><b>No figure changes.</b> Every cell is copied exactly as it is. Formulas move with their rows, and each one is worked out again to make sure it gives the same figure as before. If one would not, that cell keeps its figure instead, and you are told which.</li>
         <li>Each workbook also gets a quick check, so you can see which ones still have errors before you send it.</li>
         <li>Nothing is uploaded. It is all done in your browser.</li>
+      </ul>
+    </div>
+    <div class="report-intro" id="nextIntro" hidden>
+      <h2>Next period</h2>
+      <p>Drop in this period's site workbooks (password-protected ones too). Each one comes back ready for next period, with the same formatting, formulas, people, rates and hours. On the Client tab:</p>
+      <ul>
+        <li><b>Dates</b>: the day headings move on to next period's dates.</li>
+        <li><b>HOL PAY HOURS</b> and <b>MEMO AMOUNT £</b> are emptied.</li>
+        <li><b>Comments</b> (the notes on cells) are removed.</li>
+        <li><b>File name</b>: the period number and dates change, e.g. Period 10 … 14Nov - 11Dec becomes Period 11 … 12Dec - 8Jan.</li>
+        <li>A workbook with a password keeps the same password. Nothing is uploaded.</li>
       </ul>
     </div>
     <p class="samples">No workbook to hand? Try a demo:
@@ -692,12 +711,59 @@ var o=[];var l=Array.isArray(e);for(f=n.s.c;f<=n.e.c;++f)s[f]=ya(f);for(var c=n.
     return out;
   }
 
+  // ---------- putting the password back on ----------
+  // Agile encryption (AES-256, SHA-512), as Excel does it. The new file reuses the container of the
+  // password-protected original, so everything Excel keeps around the encrypted workbook stays the same.
+  function rnd(n) { var o = new Uint8Array(n); crypto.getRandomValues(o); return o; }
+  function b64e(u8) { var s = ''; for (var i = 0; i < u8.length; i++) s += String.fromCharCode(u8[i]); return btoa(s); }
+  async function aesCbcEncryptNoPad(keyBytes, iv, data) {
+    var key = await subtle.importKey('raw', keyBytes, { name: 'AES-CBC' }, false, ['encrypt']);
+    var padded = data.length % 16 ? concat(data, new Uint8Array(16 - data.length % 16)) : data;
+    return new Uint8Array(await subtle.encrypt({ name: 'AES-CBC', iv: iv }, key, padded)).slice(0, padded.length);
+  }
+  async function encrypt(CFB, plain, password, original) {
+    if (!subtle) throw new Error('This browser cannot put the password back on here. Open the page over https (e.g. GitHub Pages).');
+    var H = function (x) { return sha512(x); };
+    var keySalt = rnd(16), pwSalt = rnd(16), secret = rnd(32), verifier = rnd(16), hmacKey = rnd(64);
+    var h = H(concat(pwSalt, utf16le(password)));
+    for (var i = 0; i < 100000; i++) h = H(concat(u32le(i), h));
+    var derive = function (block) { return fit(H(concat(h, new Uint8Array(block))), 32, 0x36); };
+    var ivFor = function (block) { return fit(H(concat(keySalt, new Uint8Array(block))), 16, 0x36); };
+    // the workbook, in 4096-byte pieces
+    var size = plain.length, parts = [new Uint8Array([size & 0xff, (size >>> 8) & 0xff, (size >>> 16) & 0xff, (size >>> 24) & 0xff, 0, 0, 0, 0])];
+    for (var seg = 0, off = 0; off < size; seg++, off += 4096) {
+      parts.push(await aesCbcEncryptNoPad(secret, fit(H(concat(keySalt, u32le(seg))), 16, 0x36), plain.slice(off, Math.min(off + 4096, size))));
+    }
+    var total = parts.reduce(function (t, p) { return t + p.length; }, 0), pkg = new Uint8Array(total), pos = 0;
+    parts.forEach(function (p) { pkg.set(p, pos); pos += p.length; });
+    var hk = await subtle.importKey('raw', hmacKey, { name: 'HMAC', hash: 'SHA-512' }, false, ['sign']);
+    var hmac = new Uint8Array(await subtle.sign('HMAC', hk, pkg));
+    var encHmacKey = await aesCbcEncryptNoPad(secret, ivFor([0x5f, 0xb2, 0xad, 0x01, 0x0c, 0xb9, 0xe1, 0xf6]), hmacKey);
+    var encHmacVal = await aesCbcEncryptNoPad(secret, ivFor([0xa0, 0x67, 0x7f, 0x02, 0xb2, 0x2c, 0x84, 0x33]), hmac);
+    var encVerIn = await aesCbcEncryptNoPad(derive([0xfe, 0xa7, 0xd2, 0x76, 0x3b, 0x4b, 0x9e, 0x79]), pwSalt, verifier);
+    var encVerHash = await aesCbcEncryptNoPad(derive([0xd7, 0xaa, 0x0f, 0x6d, 0x30, 0x61, 0x34, 0x4e]), pwSalt, H(verifier));
+    var encKey = await aesCbcEncryptNoPad(derive([0x14, 0x6e, 0x0b, 0xe7, 0xab, 0xac, 0xd0, 0xd6]), pwSalt, secret);
+    var common = 'blockSize="16" keyBits="256" hashSize="64" cipherAlgorithm="AES" cipherChaining="ChainingModeCBC" hashAlgorithm="SHA512"';
+    var xml = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\r\n<encryption xmlns="http://schemas.microsoft.com/office/2006/encryption" xmlns:p="http://schemas.microsoft.com/office/2006/keyEncryptor/password" xmlns:c="http://schemas.microsoft.com/office/2006/keyEncryptor/certificate">' +
+      '<keyData saltSize="16" ' + common + ' saltValue="' + b64e(keySalt) + '"/>' +
+      '<dataIntegrity encryptedHmacKey="' + b64e(encHmacKey) + '" encryptedHmacValue="' + b64e(encHmacVal) + '"/>' +
+      '<keyEncryptors><keyEncryptor uri="http://schemas.microsoft.com/office/2006/keyEncryptor/password"><p:encryptedKey spinCount="100000" saltSize="16" ' + common +
+      ' saltValue="' + b64e(pwSalt) + '" encryptedVerifierHashInput="' + b64e(encVerIn) + '" encryptedVerifierHashValue="' + b64e(encVerHash) + '" encryptedKeyValue="' + b64e(encKey) + '"/></keyEncryptor></keyEncryptors></encryption>';
+    var info = concat(new Uint8Array([4, 0, 4, 0, 0x40, 0, 0, 0]), new TextEncoder().encode(xml));
+    var cfb = CFB.read(original, { type: 'array' });
+    var infoE = CFB.find(cfb, 'EncryptionInfo'), pkgE = CFB.find(cfb, 'EncryptedPackage');
+    if (!infoE || !pkgE) throw new Error('The original is not a password-protected workbook.');
+    infoE.content = info; infoE.size = info.length;
+    pkgE.content = pkg; pkgE.size = pkg.length;
+    return new Uint8Array(CFB.write(cfb, { type: 'array', fileType: 'cfb' }));
+  }
+
   function isEncrypted(CFB, bytes) {
     if (!(bytes[0] === 0xd0 && bytes[1] === 0xcf && bytes[2] === 0x11 && bytes[3] === 0xe0)) return false;
     try { var c = CFB.read(bytes, { type: 'array' }); return !!CFB.find(c, 'EncryptedPackage'); } catch (e) { return false; }
   }
 
-  var api = { decrypt: decrypt, isEncrypted: isEncrypted, sha512: sha512 };
+  var api = { decrypt: decrypt, encrypt: encrypt, isEncrypted: isEncrypted, sha512: sha512 };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.OfficeDecrypt = api;
 })(typeof window !== 'undefined' ? window : this);
@@ -1690,6 +1756,438 @@ var XLSX={};function make_xlsx_lib(a){a.version="0.18.5",a.style_version="1.2.0"
 ;window.XLSXStyle=XLSX;})();
 
 </script>
+<script>
+/*
+ * Next period: turns this period's site workbook into next period's.
+ * Only the Client tab changes, and only these things:
+ *   - the day headings (Sat 14th November …) move on to the next period's dates
+ *   - HOL PAY HOURS are emptied
+ *   - MEMO AMOUNT £ is emptied
+ *   - the comments (notes) on the Client tab are removed
+ *   - optionally, day boxes with a letter code (H, S, SSP, ML, PL …) are emptied
+ * Everything else (formatting, formulas, rates, hours, other tabs) is left byte for byte as it was.
+ * The workbook is edited inside its own files, so nothing is lost by reading and writing it again.
+ * Formulas that use the emptied cells get their figures worked out again, and Excel is told to
+ * recalculate everything when the file is opened.
+ */
+(function (root) {
+  'use strict';
+  var CB = root.Combine || (typeof require !== 'undefined' ? require('./combine.js') : null);
+
+  var MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+  var DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+  var DAYS_MID = ['Sun', 'Mon', 'Tues', 'Wed', 'Thurs', 'Fri', 'Sat'];
+  var DAY_MS = 86400000;
+
+  function monthOf(tok) {
+    var t = String(tok || '').toLowerCase().replace(/\.$/, '');
+    if (t.length < 3) return -1;
+    for (var i = 0; i < 12; i++) if (MONTHS[i].toLowerCase().indexOf(t) === 0 || (t === 'sept' && i === 8)) return i;
+    return -1;
+  }
+  function weekdayOf(tok) {
+    var t = String(tok || '').toLowerCase().replace(/\.$/, '');
+    if (t.length < 2) return -1;
+    for (var i = 0; i < 7; i++) if (DAYS[i].toLowerCase().indexOf(t) === 0 || (t === 'weds' && i === 3) || (t === 'thur' && i === 4)) return i;
+    return -1;
+  }
+  function ord(n) { return n + ((n % 10 === 1 && n !== 11) ? 'st' : (n % 10 === 2 && n !== 12) ? 'nd' : (n % 10 === 3 && n !== 13) ? 'rd' : 'th'); }
+  function utc(y, m, d) { return Date.UTC(y, m, d); }
+  function iso(t) { return new Date(t).toISOString().slice(0, 10); }
+  function serial(t) { return Math.round((t - Date.UTC(1899, 11, 30)) / DAY_MS); }
+  function fromSerial(n) { return Date.UTC(1899, 11, 30) + Math.round(n) * DAY_MS; }
+
+  // "Sat 14th November", "Sun 15th Apr", " Fri 10th Apr", "Saturday 14 November 2026"
+  function parseLabel(s) {
+    var m = /^\s*([A-Za-z]+)\.?,?\s+(\d{1,2})(st|nd|rd|th)?\s+([A-Za-z]+)\.?(?:\s+(\d{2,4}))?\s*$/.exec(String(s || ''));
+    if (!m) return null;
+    var wd = weekdayOf(m[1]), mo = monthOf(m[4]), d = +m[2];
+    if (wd < 0 || mo < 0 || d < 1 || d > 31) return null;
+    var y = m[5] ? (m[5].length === 2 ? 2000 + +m[5] : +m[5]) : null;
+    var wt = m[1].replace(/\.$/, '');
+    var style = {
+      // Sat, Sun, Mon, Wed and Fri are written the same in the short and middle forms, so they say nothing
+      wd: DAYS.indexOf(wt) >= 0 ? 'full' : /^(tues|thurs|weds)$/i.test(wt) ? 'mid' : /^(tue|thu)$/i.test(wt) ? 'short' : null,
+      mo: MONTHS.indexOf(m[4].replace(/\.$/, '')) >= 0 && m[4].length > 3 ? 'full' : 'short',
+      ord: !!m[3], year: m[5] ? m[5].length : 0
+    };
+    return { wd: wd, mo: mo, d: d, y: y, style: style };
+  }
+  function formatLabel(t, style) {
+    var dt = new Date(t), wd = dt.getUTCDay(), mo = dt.getUTCMonth(), d = dt.getUTCDate();
+    var w = style.wd === 'full' ? DAYS[wd] : style.wd === 'mid' ? DAYS_MID[wd] : DAYS[wd].slice(0, 3);
+    var m = style.mo === 'full' ? MONTHS[mo] : MONTHS[mo].slice(0, 3);
+    var y = style.year === 4 ? ' ' + dt.getUTCFullYear() : style.year === 2 ? ' ' + String(dt.getUTCFullYear()).slice(2) : '';
+    return w + ' ' + (style.ord ? ord(d) : d) + ' ' + m + y;
+  }
+  // A day and month without a year. A workbook being moved on is this period's or an earlier one,
+  // so the year is the latest that is not more than about two months ahead of today,
+  // and, when the day name is known, one where that date falls on that day.
+  function nearestYear(mo, d, near, wd) {
+    var y0 = new Date(near).getUTCFullYear(), best = null;
+    for (var y = y0 + 1; y >= y0 - 12; y--) {
+      var t = utc(y, mo, d);
+      if (new Date(t).getUTCMonth() !== mo) continue; // 29 February
+      if (t > near + 62 * DAY_MS) continue;
+      if (wd != null && wd >= 0 && new Date(t).getUTCDay() !== wd) continue;
+      best = t; break;
+    }
+    return best;
+  }
+
+  // ---------- reading the workbook ----------
+  function cellAt(XLSX, ws, r, c) { return ws[XLSX.utils.encode_cell({ r: r, c: c })]; }
+  function dayCols(b) { var o = []; b.map.weeks.slice(0, 4).forEach(function (w, wi) { w.days.forEach(function (c, di) { o.push({ c: c, off: wi * 7 + di }); }); }); return o; }
+
+  // Works out this period from the day headings (most headings agree; one odd heading is outvoted),
+  // falling back to the dates in the file name.
+  function detect(XLSX, wb, fileName, today) {
+    today = today == null ? Date.now() : today;
+    var book = CB.readBook(XLSX, wb);
+    var votes = {}, style = null, styleVotes = {}, days = 0;
+    book.blocks.forEach(function (b) {
+      if (b.map.weeks.length < 4) return;
+      var dc = dayCols(b); days = Math.max(days, dc.length);
+      dc.forEach(function (x) {
+        var cell = cellAt(XLSX, book.ws, b.headerRow, x.c); if (!cell) return;
+        var t = null;
+        if (cell.v instanceof Date) t = utc(cell.v.getFullYear(), cell.v.getMonth(), cell.v.getDate());
+        else if (cell.t === 'n' && cell.v > 20000 && cell.v < 80000) t = fromSerial(cell.v);
+        else {
+          var p = parseLabel(cell.v); if (!p) return;
+          Object.keys(p.style).forEach(function (k) { if (p.style[k] == null) return; var key = k + '=' + JSON.stringify(p.style[k]); styleVotes[key] = (styleVotes[key] || 0) + 1; });
+          t = p.y ? utc(p.y, p.mo, p.d) : nearestYear(p.mo, p.d, today, p.wd);
+          if (t == null || new Date(t).getUTCDay() !== p.wd) return; // the day name does not fit the date
+        }
+        var start = t - x.off * DAY_MS;
+        votes[start] = (votes[start] || 0) + 1;
+      });
+    });
+    var best = null; Object.keys(votes).forEach(function (k) { if (best == null || votes[k] > votes[best]) best = k; });
+    // each part of the heading written the way most headings write it
+    style = { wd: 'short', mo: 'full', ord: true, year: 0 };
+    ['wd', 'mo', 'ord', 'year'].forEach(function (part) {
+      var best2 = null;
+      Object.keys(styleVotes).forEach(function (k) { if (k.indexOf(part + '=') !== 0) return; if (best2 == null || styleVotes[k] > styleVotes[best2]) best2 = k; });
+      if (best2) style[part] = JSON.parse(best2.slice(part.length + 1));
+    });
+    var from = best != null ? +best : null, source = 'headings';
+    var nameDates = namePeriod(fileName, today);
+    if (from == null && nameDates) { from = nameDates.from; source = 'file name'; }
+    if (!days) days = 28;
+    var pm = String(fileName || '').match(/(?:^|[^a-z])(?:period|p)[\s_\-]*(\d{1,2})(?!\d)/i);
+    return {
+      book: book, from: from, to: from == null ? null : from + (days - 1) * DAY_MS, days: days, style: style, source: source,
+      period: pm ? +pm[1] : null, odd: best != null ? Object.keys(votes).length > 1 : false
+    };
+  }
+  var NAME_DATE = /(\d{1,2})(st|nd|rd|th)?([\s_\-]*)(January|February|March|April|May|June|July|August|September|October|November|December|Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sept|Sep|Oct|Nov|Dec)(?![a-z])/gi;
+  function namePeriod(name, today) {
+    var m, list = []; NAME_DATE.lastIndex = 0;
+    while ((m = NAME_DATE.exec(String(name || '')))) list.push(nearestYear(monthOf(m[4]), +m[1], today));
+    if (!list.length) return null;
+    return { from: list[0], to: list[1] || null };
+  }
+
+  // The new file name: period number + 1 (13 goes back to 1) and the dates moved on, written the same way.
+  function nextName(name, info, newFrom, newTo, newPeriod) {
+    var base = String(name || 'workbook.xlsx'), ext = (base.match(/\.[a-z0-9]+$/i) || ['.xlsx'])[0];
+    base = base.slice(0, base.length - ext.length);
+    var changed = false;
+    base = base.replace(/((?:^|[^a-z])(?:period|p)[\s_\-]*)(\d{1,2})(?!\d)/i, function (_, a, n) { changed = true; return a + (newPeriod != null ? newPeriod : (+n % 13) + 1); });
+    var i = 0;
+    base = base.replace(NAME_DATE, function (all, d, th, sep, mon) {
+      var t = i === 0 ? newFrom : i === 1 ? newTo : null; i++;
+      if (t == null) return all;
+      var dt = new Date(t), mo = dt.getUTCMonth();
+      var mt = MONTHS[mo]; mt = (mon.length > 3 && MONTHS.indexOf(mon.charAt(0).toUpperCase() + mon.slice(1).toLowerCase()) >= 0) ? mt : mt.slice(0, 3);
+      if (mon === mon.toUpperCase()) mt = mt.toUpperCase(); else if (mon === mon.toLowerCase()) mt = mt.toLowerCase();
+      changed = true;
+      return dt.getUTCDate() + (th ? ord(dt.getUTCDate()).slice(-2) : '') + sep + mt;
+    });
+    if (!changed) base += ' P' + (newPeriod != null ? newPeriod : 'next');
+    return base + ext;
+  }
+
+  // ---------- the files inside the .xlsx ----------
+  function Zip(XLSX, bytes) {
+    var z = XLSX.CFB.read(bytes, { type: 'array' });
+    var root = z.FullPaths[0];
+    function idx(p) { return z.FullPaths.indexOf(root + p.replace(/^\//, '')); }
+    return {
+      has: function (p) { return idx(p) >= 0; },
+      text: function (p) { var i = idx(p); return i < 0 ? null : new TextDecoder('utf-8').decode(Uint8Array.from(z.FileIndex[i].content)); },
+      put: function (p, s) { var i = idx(p); var b = new TextEncoder().encode(s); if (i < 0) XLSX.CFB.utils.cfb_add(z, p, b); else { z.FileIndex[i].content = b; z.FileIndex[i].size = b.length; } },
+      del: function (p) { var i = idx(p); if (i >= 0) { z.FileIndex.splice(i, 1); z.FullPaths.splice(i, 1); } },
+      bytes: function () { return new Uint8Array(XLSX.CFB.write(z, { fileType: 'zip', type: 'array', compression: true })); }
+    };
+  }
+  function resolve(base, target) { // xl/worksheets/sheet1.xml + ../comments1.xml
+    if (target.charAt(0) === '/') return target.slice(1);
+    var parts = base.split('/'); parts.pop();
+    target.split('/').forEach(function (s) { if (s === '..') parts.pop(); else if (s !== '.') parts.push(s); });
+    return parts.join('/');
+  }
+  function relsPath(p) { var a = p.split('/'), f = a.pop(); return a.concat(['_rels', f + '.rels']).join('/'); }
+  function attr(tag, name) { var m = new RegExp('\\s' + name + '="([^"]*)"').exec(tag); return m ? m[1] : null; }
+  function xmlEsc(s) { return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }
+  function sheetPath(zip, sheetName) {
+    var wbx = zip.text('xl/workbook.xml'), rels = zip.text('xl/_rels/workbook.xml.rels') || '';
+    var tags = wbx.match(/<(?:\w+:)?sheet\b[^>]*>/g) || [], rid = null;
+    tags.forEach(function (t) { var n = attr(t, 'name'); if (n != null && n.replace(/&amp;/g, '&').replace(/&apos;/g, "'") === sheetName) rid = attr(t, 'r:id'); });
+    if (!rid) return null;
+    var rel = (rels.match(/<Relationship\b[^>]*>/g) || []).filter(function (t) { return attr(t, 'Id') === rid; })[0];
+    return rel ? resolve('xl/workbook.xml', attr(rel, 'Target')) : null;
+  }
+
+  // Calls fn(ref, attrs, inner) for every cell in the sheet XML; fn returns new XML for the cell, or undefined to keep it.
+  function eachCell(xml, fn) {
+    return xml.replace(/<c\b([^>]*?)(\/>|>([\s\S]*?)<\/c>)/g, function (all, attrs, _, inner) {
+      var ref = attr(attrs, 'r'); if (!ref) return all;
+      var out = fn(ref, attrs, inner || '');
+      return out == null ? all : out;
+    });
+  }
+  function noType(attrs) { return attrs.replace(/\st="[^"]*"/, ''); }
+
+  // Removes the comments (notes and threaded comments) from one sheet.
+  function dropComments(zip, path, xml) {
+    var rp = relsPath(path), rels = zip.text(rp), removed = 0;
+    if (!rels) return { xml: xml, removed: 0 };
+    var ct = zip.text('[Content_Types].xml');
+    var gone = {};
+    (rels.match(/<Relationship\b[^>]*>/g) || []).forEach(function (t) {
+      var type = attr(t, 'Type') || '', id = attr(t, 'Id'), target = resolve(path, attr(t, 'Target') || '');
+      if (/\/comments$/.test(type)) {
+        var cx = zip.text(target) || ''; removed += (cx.match(/<comment\b/g) || []).length;
+        gone[id] = target;
+      } else if (/threadedComment/i.test(type)) gone[id] = target;
+      else if (/\/vmlDrawing$/.test(type)) {
+        // the drawing that shows the notes; it can also hold buttons or tick boxes, which stay
+        var v = zip.text(target) || '';
+        var kept = v.replace(/<v:shape\b[\s\S]*?<\/v:shape>/g, function (s) { return /ObjectType="Note"/.test(s) ? '' : s; });
+        if (!/<v:shape\b/.test(kept)) gone[id] = target;
+        else if (kept !== v) zip.put(target, kept);
+      }
+    });
+    Object.keys(gone).forEach(function (id) {
+      rels = rels.replace(new RegExp('<Relationship\\b[^>]*\\sId="' + id + '"[^>]*/>'), '');
+      xml = xml.replace(new RegExp('<(?:\\w+:)?legacyDrawing\\b[^>]*r:id="' + id + '"[^>]*/>'), '');
+      zip.del(gone[id]);
+      ct = ct.replace(new RegExp('<Override\\b[^>]*PartName="/' + gone[id].replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '"[^>]*/>'), '');
+    });
+    zip.put(rp, rels); zip.put('[Content_Types].xml', ct);
+    return { xml: xml, removed: removed };
+  }
+
+  // ---------- working formulas out ----------
+  var SHEET = "(?:'((?:[^']|'')+)'|([A-Za-z0-9_.]+))!";
+  var AREA = '\\$?[A-Z]{1,3}(?:\\$?[0-9]+)?(?::\\$?[A-Z]{1,3}(?:\\$?[0-9]+)?)?';
+  function sheetOf(m1, m2) { return m1 != null ? m1.replace(/''/g, "'") : m2; }
+  function areaOf(XLSX, model, a) { // A1, A1:B9 or A:A (to the last row used)
+    var p = a.replace(/\$/g, '').split(':'), lastRow = model['!last'];
+    var one = function (x, end) { var m = /^([A-Z]+)([0-9]+)?$/.exec(x); return { c: XLSX.utils.decode_col(m[1]), r: m[2] ? +m[2] - 1 : (end ? lastRow : 0) }; };
+    var s = one(p[0], false), e = p[1] ? one(p[1], true) : { c: s.c, r: s.r };
+    return { s: s, e: e };
+  }
+  function num(x) { return x && x.t === 'n' ? x.v : null; }
+  function lit(v) { return v < 0 ? '(' + String(v) + ')' : String(v); }
+  // Replaces what the small evaluator cannot read (other tabs, SUMIF) with plain numbers.
+  function inline(XLSX, models, f, here) {
+    var bad = false;
+    // SUMIF(range, criterion, sum range) with a plain criterion: a name, a word or a number
+    f = f.replace(new RegExp('SUMIF\\(\\s*(?:' + SHEET + ')?(' + AREA + ')\\s*,\\s*(?:(?:' + SHEET + ')?(\\$?[A-Z]{1,3}\\$?[0-9]+)|"([^"]*)"|([0-9.]+))\\s*,\\s*(?:' + SHEET + ')?(' + AREA + ')\\s*\\)', 'gi'),
+      function (all, q1, q2, rng, c1, c2, cref, cstr, cnum, s1, s2, srng) {
+        var rm = models[sheetOf(q1, q2) || here], sm = models[sheetOf(s1, s2) || here], cm = models[sheetOf(c1, c2) || here];
+        if (!rm || !sm || !cm) { bad = true; return all; }
+        var crit;
+        if (cref != null) { var cc = cm[cref.replace(/\$/g, '')]; crit = cc ? cc.v : ''; } else crit = cstr != null ? cstr : +cnum;
+        if (typeof crit === 'string' && /[<>=*?~]/.test(crit)) { bad = true; return all; }
+        if (crit === '' || crit == null) { bad = true; return all; } // empty cells would match: not worked out here
+        var R = areaOf(XLSX, rm, rng), S = areaOf(XLSX, sm, srng), t = 0;
+        // only rows that hold a cell can match, so whole columns are quick even with a stray cell far below
+        for (var c = R.s.c; c <= R.e.c; c++) (rm['!byCol'][c] || []).forEach(function (r) {
+          if (r < R.s.r || r > R.e.r) return;
+          var x = rm[XLSX.utils.encode_cell({ r: r, c: c })], v = x ? x.v : '';
+          var hit = typeof crit === 'number' ? (typeof v === 'number' ? v === crit : String(v).trim() !== '' && Number(v) === crit)
+            : (v instanceof Date ? false : String(v == null ? '' : v).toLowerCase() === String(crit).toLowerCase());
+          if (!hit) return;
+          var y = sm[XLSX.utils.encode_cell({ r: S.s.r + (r - R.s.r), c: S.s.c + (c - R.s.c) })];
+          if (y && y.t === 'e') { bad = true; } else if (num(y) != null) t += y.v;
+        });
+        return lit(t);
+      });
+    if (bad) return null;
+    // SUBTOTAL(9, …) is a SUM that leaves out other SUBTOTALs; read as SUM when the range holds none
+    f = f.replace(/SUBTOTAL\(\s*(?:9|109)\s*,([^()]*)\)/gi, function (all, args) {
+      args.split(',').forEach(function (a) {
+        a = a.trim(); if (!/^\$?[A-Z]{1,3}\$?[0-9]+(:\$?[A-Z]{1,3}\$?[0-9]+)?$/.test(a)) { bad = true; return; }
+        var A = areaOf(XLSX, models[here], a);
+        for (var r = A.s.r; r <= A.e.r; r++) for (var c = A.s.c; c <= A.e.c; c++) { var x = models[here][XLSX.utils.encode_cell({ r: r, c: c })]; if (x && x.f && /SUBTOTAL/i.test(x.f)) bad = true; }
+      });
+      return 'SUM(' + args + ')';
+    });
+    if (bad) return null;
+    // a cell on another tab: its figure
+    f = f.replace(new RegExp(SHEET + '(' + AREA + ')', 'g'), function (all, q1, q2, a) {
+      var sn = sheetOf(q1, q2);
+      if (sn === here) return a;
+      if (!models[sn] || /:/.test(a)) { bad = true; return all; }
+      var x = models[sn][a.replace(/\$/g, '')];
+      if (!x || x.v == null || x.v === '') return '0';
+      if (x.t !== 'n') { bad = true; return all; }
+      return lit(x.v);
+    });
+    return bad ? null : f;
+  }
+  // Works out every formula the evaluator can read, on every tab. clearedSheet/cleared: cells to treat as empty.
+  // Returns { sheet: { ref: number } } for the formulas it could work out.
+  function recalc(XLSX, wb, clearedSheet, cleared) {
+    var models = {};
+    wb.SheetNames.forEach(function (sn) {
+      var ws = wb.Sheets[sn], m = {}, last = 0, byCol = {};
+      Object.keys(ws).forEach(function (k) {
+        if (k.charAt(0) === '!') return;
+        if (sn === clearedSheet && cleared[k]) return;
+        m[k] = ws[k]; var d = XLSX.utils.decode_cell(k); if (d.r > last) last = d.r;
+        (byCol[d.c] = byCol[d.c] || []).push(d.r);
+      });
+      m['!last'] = last; m['!byCol'] = byCol; models[sn] = m;
+    });
+    var out = {};
+    for (var pass = 0; pass < 30; pass++) {
+      var moved = false;
+      wb.SheetNames.forEach(function (sn) {
+        var m = models[sn];
+        Object.keys(m).forEach(function (k) {
+          var cur = m[k]; if (k.charAt(0) === '!' || !cur || !cur.f) return;
+          if (cur.t !== 'n' && cur.v != null && cur.v !== '') return; // a formula showing text or an error: leave it
+          var f = inline(XLSX, models, cur.f, sn); if (f == null) return;
+          var res = CB.evaluate(f, m, XLSX); if (!res || res.err) return;
+          (out[sn] = out[sn] || {})[k] = res.v;
+          if (cur.t === 'n' && Math.abs(cur.v - res.v) <= 1e-12 * Math.max(1, Math.abs(res.v))) return;
+          m[k] = { t: 'n', v: res.v, f: cur.f }; moved = true;
+        });
+      });
+      if (!moved) break;
+    }
+    return out;
+  }
+
+  // ---------- the change itself ----------
+  // bytes: the workbook (not password-protected). opts: { fileName, from (new first day, ms UTC), period, clearCodes, today }
+  function roll(XLSX, bytes, opts) {
+    opts = opts || {};
+    var wb = XLSX.read(bytes, { type: 'array', cellFormula: true, cellDates: true });
+    var info = detect(XLSX, wb, opts.fileName, opts.today);
+    var newFrom = opts.from != null ? opts.from : info.from != null ? info.from + info.days * DAY_MS : null;
+    if (newFrom == null) throw new Error('Could not work out the dates of this period from the day headings or the file name.');
+    var newTo = newFrom + (info.days - 1) * DAY_MS;
+    var newPeriod = opts.period != null ? opts.period : info.period != null ? (info.period % 13) + 1 : null;
+    var book = info.book, ws = book.ws;
+    var zip = Zip(XLSX, bytes), path = sheetPath(zip, book.sheet);
+    if (!path) throw new Error('Could not find the ' + book.sheet + ' tab inside the workbook.');
+    var xml = zip.text(path);
+
+    // what to change, cell by cell
+    var edits = {}, counts = { dates: 0, hol: 0, memo: 0, codes: 0, comments: 0, formulasLeft: 0 }, codeList = {};
+    function enc(r, c) { return XLSX.utils.encode_cell({ r: r, c: c }); }
+    book.blocks.forEach(function (b) {
+      if (b.map.weeks.length >= 4) dayCols(b).forEach(function (x) {
+        var ref = enc(b.headerRow, x.c), cell = ws[ref], t = newFrom + x.off * DAY_MS;
+        if (!cell) return;
+        if (cell.f) { counts.formulasLeft++; return; }
+        if (cell.t === 'd' || cell.v instanceof Date || (cell.t === 'n' && cell.v > 20000)) edits[ref] = { kind: 'date', num: serial(t) };
+        else edits[ref] = { kind: 'date', text: formatLabel(t, info.style) };
+      });
+      var clear = function (c, kind) {
+        if (c == null) return;
+        b.rows.forEach(function (r) {
+          var ref = enc(r, c), cell = ws[ref];
+          if (!cell || cell.f || cell.v == null || cell.v === '') return;
+          edits[ref] = { kind: 'clear' }; counts[kind]++;
+        });
+      };
+      clear(b.map.hol.hours, 'hol');
+      clear(b.map.hol.memo, 'memo');
+      if (opts.clearCodes) b.map.weeks.slice(0, 4).forEach(function (w) {
+        w.days.forEach(function (c) {
+          b.rows.forEach(function (r) {
+            var ref = enc(r, c), cell = ws[ref];
+            if (!cell || cell.f || cell.t !== 's' || !String(cell.v).trim()) return;
+            if (!isNaN(Number(String(cell.v).trim()))) return; // "7.5" typed as text is hours
+            edits[ref] = { kind: 'clear' }; counts.codes++;
+            var k = String(cell.v).trim().toUpperCase(); codeList[k] = (codeList[k] || 0) + 1;
+          });
+        });
+      });
+    });
+    counts.dates = Object.keys(edits).filter(function (k) { return edits[k].kind === 'date'; }).length;
+
+    // Work the figures out again for formulas that used the emptied cells, on every tab.
+    // Each formula is worked out twice, with the cells as they were and as they are now, and only
+    // a formula whose answer moves is given its new figure. The rest are left exactly as they were.
+    var cleared = {}; Object.keys(edits).forEach(function (k) { if (edits[k].kind === 'clear') cleared[k] = 1; });
+    var newVals = {}; // sheet name -> { ref: value }
+    if (Object.keys(cleared).length) {
+      var before = recalc(XLSX, wb, null, null), after = recalc(XLSX, wb, book.sheet, cleared);
+      Object.keys(after).forEach(function (sn) {
+        Object.keys(after[sn]).forEach(function (k) {
+          var x = after[sn][k], y = before[sn] ? before[sn][k] : undefined;
+          if (x == null || y == null || Math.abs(x - y) <= 1e-9 * Math.max(1, Math.abs(x))) return;
+          (newVals[sn] = newVals[sn] || {})[k] = x;
+        });
+      });
+    }
+    var setVal = function (sn) {
+      var nv = newVals[sn] || {};
+      return function (ref, attrs, inner) {
+        if (nv[ref] == null || !/<f\b/.test(inner)) return;
+        var f = inner.replace(/<v>[\s\S]*?<\/v>|<v\/>/, '');
+        return '<c' + noType(attrs) + '>' + f + '<v>' + String(+nv[ref].toPrecision(15)) + '</v></c>';
+      };
+    };
+    var recalculated = 0; Object.keys(newVals).forEach(function (sn) { recalculated += Object.keys(newVals[sn]).length; });
+    Object.keys(newVals).forEach(function (sn) {
+      if (sn === book.sheet) return;
+      var p = sheetPath(zip, sn); if (!p) return;
+      zip.put(p, eachCell(zip.text(p), setVal(sn)));
+    });
+    var own = setVal(book.sheet);
+
+    xml = eachCell(xml, function (ref, attrs, inner) {
+      var e = edits[ref];
+      if (e && e.kind === 'clear') return '<c' + noType(attrs) + '/>';
+      if (e && e.kind === 'date') {
+        if (e.text != null) return '<c' + noType(attrs) + ' t="inlineStr"><is><t xml:space="preserve">' + xmlEsc(e.text) + '</t></is></c>';
+        return '<c' + noType(attrs) + '><v>' + e.num + '</v></c>';
+      }
+      return own(ref, attrs, inner);
+    });
+
+    var dc = dropComments(zip, path, xml); xml = dc.xml; counts.comments = dc.removed;
+    zip.put(path, xml);
+
+    // Excel works every formula out again when the file is opened
+    var wbx = zip.text('xl/workbook.xml');
+    if (/<(\w+:)?calcPr\b/.test(wbx)) wbx = wbx.replace(/<((?:\w+:)?calcPr\b)([^>]*?)(\/?)>/, function (_, n, a, sl) { return '<' + n + a.replace(/\sfullCalcOnLoad="[^"]*"/, '') + ' fullCalcOnLoad="1"' + sl + '>'; });
+    else wbx = wbx.replace(/(<\/(?:\w+:)?definedNames>|<\/(?:\w+:)?sheets>)(?![\s\S]*<\/(?:\w+:)?definedNames>)/, '$1<calcPr fullCalcOnLoad="1"/>');
+    zip.put('xl/workbook.xml', wbx);
+
+    return {
+      bytes: zip.bytes(), name: nextName(opts.fileName, info, newFrom, newTo, newPeriod),
+      from: info.from, to: info.to, newFrom: newFrom, newTo: newTo, days: info.days, period: info.period, newPeriod: newPeriod,
+      source: info.source, oddHeadings: info.odd, counts: counts, codes: codeList, recalculated: recalculated, sheet: book.sheet,
+      blocks: book.blocks.length
+    };
+  }
+
+  var api = { roll: roll, detect: detect, nextName: nextName, parseLabel: parseLabel, formatLabel: formatLabel, iso: iso };
+  if (typeof module !== 'undefined' && module.exports) module.exports = api;
+  else root.NextPeriod = api;
+})(typeof window !== 'undefined' ? window : this);
+
+</script>
 <script>window.PC_SAMPLES = {"demo-timesheet-clean-4Apr-1May.xlsx":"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","demo-timesheet-errors-4Apr-1May.xlsx":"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"};</script>
 <script>
 /*
@@ -2078,13 +2576,15 @@ var XLSX={};function make_xlsx_lib(a){a.version="0.18.5",a.style_version="1.2.0"
       parsed.forEach(function (ph) {
         var site = (blocks.filter(function (b) { return b.header === ph.hr; })[0] || {}).site || '';
         var where = site ? ' (' + site + ')' : '';
-        var dates = {}, bad = 0, firstBreak = null, prevDate = null, prevC = null, probs = [];
+        var dates = {}, bad = 0, firstBreak = null, prevDate = null, prevC = null, probs = [], roll = 0, prevMonth = null;
         ph.days.forEach(function (d) {
           if (!d.p) return;
           var dt = d.p.date;
           if (!dt && d.p.day) {
-            // a date that rolls into the next year (Dec -> Jan) stays in sequence
-            var yr = best + (prevDate && d.p.month < prevDate.getUTCMonth() - 6 ? 1 : 0);
+            // a period that runs from December into January: once the months go back to January, the rest are next year
+            if (prevMonth != null && d.p.month < prevMonth - 6) roll++;
+            prevMonth = d.p.month;
+            var yr = best + roll;
             dt = utc(yr, d.p.month, d.p.day);
             if (dt.getUTCDate() !== d.p.day) { bad++; probs.push({ d: d, msg: '"' + d.p.text + '" is not a real date' }); dt = null; }
             else if (d.p.weekday != null && dt.getUTCDay() !== d.p.weekday) { bad++; probs.push({ d: d, msg: '"' + d.p.text + '": ' + d.p.day + ' ' + dt.toLocaleDateString('en-GB', { month: 'short', timeZone: 'UTC' }) + ' ' + dt.getUTCFullYear() + ' is a ' + dt.toLocaleDateString('en-GB', { weekday: 'long', timeZone: 'UTC' }) }); }
@@ -2796,22 +3296,24 @@ var XLSX={};function make_xlsx_lib(a){a.version="0.18.5",a.style_version="1.2.0"
   // Two pages share this app: the site-by-site checker (#check, the default) and the payroll report (#report).
   // Each page keeps its own files.
   var state = { files: [], forms: [], activeBy: {}, page: pageFromHash(), cfg: loadCfg(), sessionPassword: null };
-  function pageFromHash() { return /^#report/i.test(location.hash) ? 'report' : /^#sick/i.test(location.hash) ? 'sick' : /^#combine/i.test(location.hash) ? 'combine' : 'check'; }
+  function pageFromHash() { return /^#report/i.test(location.hash) ? 'report' : /^#sick/i.test(location.hash) ? 'sick' : /^#combine/i.test(location.hash) ? 'combine' : /^#next/i.test(location.hash) ? 'next' : 'check'; }
   function pageFiles() { return state.files.filter(function (f) { return f.page === state.page; }); }
   Object.defineProperty(state, 'active', { get: function () { return state.activeBy[state.page] || null; }, set: function (v) { state.activeBy[state.page] = v; } });
   function applyPage() {
-    var rep = state.page === 'report', sick = state.page === 'sick', comb = state.page === 'combine';
+    var rep = state.page === 'report', sick = state.page === 'sick', comb = state.page === 'combine', nxt = state.page === 'next';
     document.body.classList.toggle('page-sick', sick);
+    document.body.classList.toggle('page-next', nxt);
     document.body.classList.toggle('page-combine', comb);
     document.body.classList.toggle('page-report', rep);
     $$('[data-page]').forEach(function (a) { var on = a.dataset.page === state.page; a.classList.toggle('on', on); if (on) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
     $('#dropTitle').textContent = rep ? 'Drop the summary sheet here' : "Drop this month's payroll workbook and holiday forms here";
     $('.brand-sub').textContent = rep ? 'Payroll report: expected pay per person to compare with the payroll software' : 'Pre-payroll checks for the Client & Summary tabs';
-    $('#checkIntro').hidden = rep || comb; $('#reportIntro').hidden = !rep; $('#combineIntro').hidden = !comb;
-    $('.samples').hidden = comb;
-    $('#dropHint').textContent = comb ? '.xlsx workbooks \u00b7 drop all of them at once' : '.xlsx workbooks, plus holiday forms as PDF or Word \u00b7 several at once is fine';
+    $('#checkIntro').hidden = rep || comb || nxt; $('#reportIntro').hidden = !rep; $('#combineIntro').hidden = !comb; $('#nextIntro').hidden = !nxt;
+    $('.samples').hidden = comb || nxt;
+    $('#dropHint').textContent = comb || nxt ? '.xlsx workbooks \u00b7 drop all of them at once' : '.xlsx workbooks, plus holiday forms as PDF or Word \u00b7 several at once is fine';
     if (comb) { $('#dropTitle').textContent = 'Drop all the site payroll workbooks here'; $('.brand-sub').textContent = 'One sheet made from the Client tab of every site workbook'; }
-    document.title = rep ? 'Payroll report \u00b7 Payroll Check' : sick ? 'Sickness to send \u00b7 Payroll Check' : comb ? 'Combine sheets \u00b7 Payroll Check' : 'Payroll Check';
+    if (nxt) { $('#dropTitle').textContent = "Drop this period's site workbooks here"; $('.brand-sub').textContent = "Makes next period's workbooks: new dates, no holiday hours, memos or comments"; }
+    document.title = rep ? 'Payroll report \u00b7 Payroll Check' : sick ? 'Sickness to send \u00b7 Payroll Check' : comb ? 'Combine sheets \u00b7 Payroll Check' : nxt ? 'Next period \u00b7 Payroll Check' : 'Payroll Check';
     if (sick) $('.brand-sub').textContent = 'Sickness to send to payroll, from every workbook checked this period';
     render();
   }
@@ -2858,7 +3360,7 @@ var XLSX={};function make_xlsx_lib(a){a.version="0.18.5",a.style_version="1.2.0"
   function handleFiles(list) {
     var forms = [];
     Array.prototype.forEach.call(list || [], function (f) {
-      if (state.page === 'combine' && !/\.(xlsx|xlsm|xls|xlsb)$/i.test(f.name)) { toast(f.name + ' is not an Excel workbook'); return; }
+      if ((state.page === 'combine' || state.page === 'next') && !/\.(xlsx|xlsm)$/i.test(f.name)) { toast(f.name + ' is not an Excel workbook (.xlsx)'); return; }
       if (FORM_RE.test(f.name) && !/\.(xlsx|xlsm|xls|xlsb)$/i.test(f.name)) { forms.push(f); return; }
       if (!/\.(xlsx|xlsm|xls|xlsb)$/i.test(f.name)) { toast(f.name + ' is not an Excel workbook or a holiday form'); return; }
       var order = ++dropSeq; // keep the order the files were dropped in, whichever is read first
@@ -2875,6 +3377,7 @@ var XLSX={};function make_xlsx_lib(a){a.version="0.18.5",a.style_version="1.2.0"
     state.active = entry.id;
     render();
     var bytes = new Uint8Array(buf);
+    if (entry.page === 'next') entry.raw = bytes; // the original, to put the same password back on
     sha256(bytes).then(function (h) { entry.sha256 = h; });
     var open;
     if (DEC.isEncrypted(XLSX.CFB, bytes)) {
@@ -2884,6 +3387,8 @@ var XLSX={};function make_xlsx_lib(a){a.version="0.18.5",a.style_version="1.2.0"
     } else open = Promise.resolve(bytes);
     open.then(function (plain) {
       if (!plain) { removeFile(entry.id); return; }
+      // the next period page edits the workbook's own files, so it keeps the bytes and reads nothing else here
+      if (entry.page === 'next') { entry.plain = plain; entry.status = 'done'; render(); return; }
       // the combine page keeps number formats so the combined sheet shows figures the same way
       entry.wb = XLSX.read(plain, { type: 'array', cellFormula: true, cellDates: true, cellNF: entry.page === 'combine', cellStyles: false });
       runEntry(entry);
@@ -2910,7 +3415,7 @@ var XLSX={};function make_xlsx_lib(a){a.version="0.18.5",a.style_version="1.2.0"
 
   async function unlock(entry, bytes) {
     if (state.sessionPassword) {
-      try { return await DEC.decrypt(XLSX.CFB, bytes, state.sessionPassword); } catch (e) { if (e.code !== 'BAD_PASSWORD') throw e; }
+      try { var o = await DEC.decrypt(XLSX.CFB, bytes, state.sessionPassword); entry.password = state.sessionPassword; return o; } catch (e) { if (e.code !== 'BAD_PASSWORD') throw e; }
     }
     var dlg = $('#dlgPassword'), inp = $('#pwInput'), err = $('#pwErr');
     $('#pwFile').textContent = entry.name;
@@ -2925,6 +3430,7 @@ var XLSX={};function make_xlsx_lib(a){a.version="0.18.5",a.style_version="1.2.0"
         $('#pwOk').disabled = true; $('#pwOk').textContent = 'Opening…';
         try {
           var out = await DEC.decrypt(XLSX.CFB, bytes, pw);
+          entry.password = pw; // kept in memory only, so the next period's copy gets the same password
           if ($('#pwRemember').checked) state.sessionPassword = pw;
           cleanup(); dlg.close(); resolve(out);
         } catch (ex) {
@@ -2957,6 +3463,7 @@ var XLSX={};function make_xlsx_lib(a){a.version="0.18.5",a.style_version="1.2.0"
     if (state.page === 'sick') { renderSick($('#results')); return; }
     drop.hidden = false;
     if (state.page === 'combine') { renderCombine($('#results')); return; }
+    if (state.page === 'next') { renderNext($('#results')); return; }
     var files = pageFiles(), any = files.length > 0;
     $('#empty').hidden = any;
     drop.classList.toggle('compact', any);
@@ -3980,6 +4487,136 @@ var XLSX={};function make_xlsx_lib(a){a.version="0.18.5",a.style_version="1.2.0"
         setTimeout(function () { URL.revokeObjectURL(a.href); }, 5000);
       }).catch(function (e) { toast('Could not make the workbook: ' + e.message); })
         .then(function () { dl.disabled = false; dl.textContent = 'Download combined workbook'; });
+    });
+  }
+
+  // ---------- next period (#next) ----------
+  // Each site workbook made ready for next period; see nextperiod.js. Only the Client tab's dates,
+  // holiday hours, memo amounts and comments change, and the file name.
+  var NP = window.NextPeriod;
+  state.next = { from: null, period: null, codes: false };
+  function nextFiles() { return state.files.filter(function (f) { return f.page === 'next'; }).sort(function (a, b) { return a.order - b.order; }); }
+  function npDate(t, yr) { return t == null ? '' : new Date(t).toLocaleDateString('en-GB', { weekday: yr === 'w' ? 'short' : undefined, day: 'numeric', month: 'short', year: yr ? 'numeric' : undefined, timeZone: 'UTC' }); }
+  function npRange(a, b) { return a == null ? '?' : npDate(a, new Date(a).getUTCFullYear() !== new Date(b).getUTCFullYear()) + ' – ' + npDate(b, true); }
+  function npMost(list) { var c = {}, best = null; list.forEach(function (x) { if (x == null) return; c[x] = (c[x] || 0) + 1; if (best == null || c[x] > c[best]) best = x; }); return best == null ? null : +best; }
+  function npRoll(f, from, period, codes) {
+    var key = [from, period, codes].join('|');
+    if (f._np && f._np.key === key) return f._np;
+    var r = { key: key };
+    try { r.res = NP.roll(XLSX, f.plain, { fileName: f.name, from: from, period: period, clearCodes: codes }); }
+    catch (e) { console.error(e); r.err = e.message; }
+    f._np = r; return r;
+  }
+  function npSettings(files) {
+    // the next period most of the workbooks lead to, unless it has been changed by hand
+    var auto = files.map(function (f) { if (!f._auto) f._auto = npRoll(f, null, null, false); return f._auto.res; }).filter(Boolean);
+    var autoFrom = npMost(auto.map(function (r) { return r.newFrom; }));
+    var from = state.next.from != null ? state.next.from : autoFrom;
+    var period = state.next.period != null ? state.next.period : npMost(auto.map(function (r) { return r.newPeriod; }));
+    var days = npMost(auto.map(function (r) { return r.days; })) || 28;
+    return { from: from, autoFrom: autoFrom, period: period, days: days, auto: auto };
+  }
+  function npSave(f, r) {
+    var p = (f.encrypted && f.password) ? DEC.encrypt(XLSX.CFB, r.bytes, f.password, f.raw) : Promise.resolve(r.bytes);
+    return p.then(function (bytes) { return { name: r.name, bytes: bytes }; });
+  }
+  function npDownload(name, bytes, type) {
+    var a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([bytes], { type: type || 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
+    a.download = name; document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(function () { URL.revokeObjectURL(a.href); }, 5000);
+  }
+  // the zip writer leaves the files' dates empty (shown as 1980); give them today's
+  function npZipTimes(u, d) {
+    var dv = new DataView(u.buffer, u.byteOffset, u.byteLength);
+    var time = (d.getHours() << 11) | (d.getMinutes() << 5) | (d.getSeconds() >> 1), date = ((d.getFullYear() - 1980) << 9) | ((d.getMonth() + 1) << 5) | d.getDate();
+    for (var e = u.length - 22; e >= 0; e--) {
+      if (dv.getUint32(e, true) !== 0x06054b50) continue;
+      var n = dv.getUint16(e + 10, true), p = dv.getUint32(e + 16, true);
+      for (var i = 0; i < n && p + 46 <= u.length && dv.getUint32(p, true) === 0x02014b50; i++) {
+        dv.setUint16(p + 12, time, true); dv.setUint16(p + 14, date, true);
+        var loc = dv.getUint32(p + 42, true);
+        if (dv.getUint32(loc, true) === 0x04034b50) { dv.setUint16(loc + 10, time, true); dv.setUint16(loc + 12, date, true); }
+        p += 46 + dv.getUint16(p + 28, true) + dv.getUint16(p + 30, true) + dv.getUint16(p + 32, true);
+      }
+      break;
+    }
+    return u;
+  }
+  function renderNext(out) {
+    var files = nextFiles();
+    $('#fileTabs').hidden = true;
+    $('#empty').hidden = files.length > 0;
+    drop.classList.toggle('compact', files.length > 0);
+    if (!files.length) { out.innerHTML = ''; return; }
+    var ready = files.filter(function (f) { return f.status === 'done'; });
+    var busy = files.some(function (f) { return f.status === 'loading'; });
+    var S = npSettings(ready), codes = state.next.codes;
+    var to = S.from == null ? null : S.from + (S.days - 1) * 86400000;
+    var good = 0;
+    var rows = files.map(function (f) {
+      var au = f._auto && f._auto.res, r = null;
+      if (f.status === 'done' && S.from != null) {
+        // the worked-out dates are the ones in use: no need to make the workbook again
+        if (au && au.newFrom === S.from && au.newPeriod === S.period && !codes) { r = f._np = f._auto; } else r = npRoll(f, S.from, S.period, codes);
+      }
+      var x = r && r.res;
+      var status = f.status === 'error' ? '<span class="sev err">' + esc(f.error) + '</span>' : f.status === 'loading' ? '<span class="muted">' + (f.encrypted ? 'Waiting for the password…' : 'Reading…') + '</span>' : r && r.err ? '<span class="sev err">' + esc(r.err) + '</span>' : '';
+      var notes = [];
+      if (x) {
+        good++;
+        if (au && au.newFrom !== S.autoFrom) notes.push('This workbook was for ' + npRange(x.from, x.to) + ', not the same period as the others. It still gets the dates above.');
+        if (x.oddHeadings) notes.push('Some day headings did not match the rest. They all show the new dates now.');
+        if (x.counts.formulasLeft) notes.push(x.counts.formulasLeft + ' day heading' + (x.counts.formulasLeft === 1 ? ' is a formula and was' : 's are formulas and were') + ' left as they are.');
+        if (f.encrypted && !f.password) notes.push('The password could not be kept, so the new file has none.');
+      }
+      var ch = x ? [x.counts.dates + ' day heading' + (x.counts.dates === 1 ? '' : 's'),
+        x.counts.hol + ' holiday hours', x.counts.memo + ' memo amount' + (x.counts.memo === 1 ? '' : 's'), x.counts.comments + ' comment' + (x.counts.comments === 1 ? '' : 's')]
+        .concat(codes ? [x.counts.codes + ' day code' + (x.counts.codes === 1 ? '' : 's') + (x.counts.codes ? ' (' + Object.keys(x.codes).map(function (k) { return x.codes[k] + ' ' + k; }).join(', ') + ')' : '')] : []) : [];
+      return '<tr><td><b>' + esc(f.name) + '</b>' + (status ? '<div>' + status + '</div>' : '') + (x ? '<div class="muted small">' + esc(npRange(x.from, x.to)) + (x.period != null ? ' &middot; Period ' + x.period : '') + '</div>' : '') + '</td>' +
+        '<td>' + (x ? '<b>' + esc(x.name) + '</b><div class="muted small">' + esc(npRange(x.newFrom, x.newTo)) + (f.encrypted && f.password ? ' &middot; same password' : '') + '</div>' : '') + '</td>' +
+        '<td class="small">' + (x ? 'Changed: ' + ch.join(' &middot; ') : '') + (notes.length ? '<ul class="notes">' + notes.map(function (n) { return '<li>' + esc(n) + '</li>'; }).join('') + '</ul>' : '') + '</td>' +
+        '<td class="no-print">' + (x ? '<button class="btn" type="button" data-npdl="' + f.id + '">Download</button>' : '') + '</td>' +
+        '<td class="no-print"><button class="iconbtn" type="button" data-npdel="' + f.id + '" aria-label="Remove ' + esc(f.name) + '">&times;</button></td></tr>';
+    }).join('');
+    out.innerHTML = '<div class="card combine nextp">' +
+      '<div class="sick-head"><div><h2>Next period</h2><div class="muted">' + files.length + ' workbook' + (files.length === 1 ? '' : 's') + (S.from != null ? ' &middot; becomes ' + esc(npRange(S.from, to)) : '') + '</div></div>' +
+        '<span class="grow"></span><button class="btn primary" type="button" data-act="npall"' + (busy || !good ? ' disabled' : '') + '>Download all (' + good + ') as one .zip</button></div>' +
+      '<div class="np-set">' +
+        '<label>Period <input type="number" min="1" max="13" id="npPeriod" value="' + (S.period != null ? S.period : '') + '"></label>' +
+        '<label>First day <input type="date" id="npFrom" value="' + (S.from != null ? NP.iso(S.from) : '') + '"></label>' +
+        '<span class="muted">to ' + (to != null ? esc(npDate(to, 'w')) : '?') + '</span>' +
+        (state.next.from != null || state.next.period != null ? '<button class="linkbtn" type="button" data-act="npauto">Back to the worked-out dates</button>' : '') +
+        '<label class="np-codes"><input type="checkbox" id="npCodes"' + (codes ? ' checked' : '') + '> Also empty day boxes that hold a letter (H, S, SSP, ML, PL…)</label>' +
+      '</div>' +
+      '<div class="table-wrap"><table class="tbl"><thead><tr><th>This period\'s workbook</th><th>Next period\'s workbook</th><th>What changes</th><th class="no-print"></th><th class="no-print"></th></tr></thead><tbody>' + rows + '</tbody></table></div>' +
+      '<p class="muted small">Only the Client tab changes. Hours, rates, people, formulas, formatting and the other tabs stay as they are. Figures that used the holiday hours or memo amounts (holiday pay, totals, the Summary tab) are worked out again, and Excel works everything out again when the file is opened.</p>' +
+      '</div>';
+    $$('[data-npdel]', out).forEach(function (b) { b.addEventListener('click', function () { removeFile(b.dataset.npdel); }); });
+    var pIn = $('#npPeriod', out), dIn = $('#npFrom', out), cIn = $('#npCodes', out);
+    pIn.addEventListener('change', function () { var n = parseInt(pIn.value, 10); state.next.period = n >= 1 && n <= 13 ? n : null; render(); });
+    dIn.addEventListener('change', function () { var t = Date.parse(dIn.value + 'T00:00:00Z'); state.next.from = isNaN(t) ? null : t; render(); });
+    cIn.addEventListener('change', function () { state.next.codes = cIn.checked; render(); });
+    var au = $('[data-act="npauto"]', out); if (au) au.addEventListener('click', function () { state.next.from = null; state.next.period = null; render(); });
+    $$('[data-npdl]', out).forEach(function (b) {
+      b.addEventListener('click', function () {
+        var f = files.filter(function (x) { return x.id === b.dataset.npdl; })[0];
+        b.disabled = true; b.textContent = f.encrypted ? 'Adding the password…' : 'Preparing…';
+        npSave(f, f._np.res).then(function (o) { npDownload(o.name, o.bytes); }).catch(function (e) { toast('Could not make the workbook: ' + e.message); })
+          .then(function () { b.disabled = false; b.textContent = 'Download'; });
+      });
+    });
+    var all = $('[data-act="npall"]', out);
+    if (all) all.addEventListener('click', function () {
+      all.disabled = true; all.textContent = 'Preparing…';
+      var list = files.filter(function (f) { return f._np && f._np.res && f.status === 'done'; });
+      list.reduce(function (p, f) { return p.then(function (acc) { return npSave(f, f._np.res).then(function (o) { acc.push(o); return acc; }); }); }, Promise.resolve([]))
+        .then(function (outs) {
+          var z = XLSX.CFB.utils.cfb_new(), used = {};
+          outs.forEach(function (o) { var n = o.name, i = 1; while (used[n.toLowerCase()]) n = o.name.replace(/(\.[^.]+)$/, ' (' + (++i) + ')$1'); used[n.toLowerCase()] = 1; XLSX.CFB.utils.cfb_add(z, n, o.bytes, { mt: new Date() }); });
+          var zip = npZipTimes(new Uint8Array(XLSX.CFB.write(z, { fileType: 'zip', type: 'array', compression: true })), new Date());
+          npDownload((S.period != null ? 'Period ' + S.period + ' ' : 'Next period ') + 'workbooks.zip', zip, 'application/zip');
+        }).catch(function (e) { toast('Could not make the zip: ' + e.message); })
+        .then(function () { all.disabled = false; all.textContent = 'Download all (' + good + ') as one .zip'; });
     });
   }
 

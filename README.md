@@ -25,6 +25,16 @@ Open **Combine sheets** and drop in all the site payroll workbooks at once (pass
 
 No figure changes. Every cell is copied exactly as it is. Formulas move to their new rows, and each one is worked out again to prove it gives the same figure as before. A formula that might not (a broken `#REF!`, a link to another tab, a figure that does not match its own formula) is left out, and the cell keeps its figure. The page lists every such cell. Columns are matched by their headings, so a workbook with an extra column (such as Total Sickness Days) still lines up.
 
+## Next period page
+
+Open **Next period** (`#next`) and drop in this period's site workbooks, password-protected ones too. Each one comes back ready for the next period, with a new file name (period number + 1, period 13 goes back to 1, and the dates moved on: `Period 10 … 14Nov - 11Dec` becomes `Period 11 … 12Dec - 8Jan`).
+
+- Only the Client tab changes. The day headings move on to the next period's dates (written the same way, e.g. `Sat 12th December`). HOL PAY HOURS and MEMO AMOUNT £ are emptied, and the comments (notes) on the Client tab are removed. A tick box also empties day boxes that hold a letter (H, S, SSP, ML, PL …).
+- Everything else stays byte for byte as it was: formatting, formulas, people, rates, hours and the other tabs. The workbook's own files are edited, so nothing is lost by opening and saving it again.
+- Formulas that used the emptied cells (holiday pay, totals, the Summary tab's SUMIFs) get their figures worked out again, and Excel is told to work everything out again when the file is opened.
+- A workbook with a password gets the same password back (Excel's AES-256 encryption).
+- The dates are worked out from the day headings (most headings win, so one odd heading does not matter), or from the file name. The period number and first day can be changed by hand. Download each workbook, or all of them as one .zip.
+
 ## Holiday forms
 
 Drop holiday forms (PDF or Word .docx, as many as you like) on the Site checker page, with or without the workbooks. They appear at the top of the **Holiday dates** tab. Each form is matched to its site, then to the person (employee number, or name), then its dates are compared with the **H** days:

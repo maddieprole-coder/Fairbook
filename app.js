@@ -27,22 +27,24 @@
   // Two pages share this app: the site-by-site checker (#check, the default) and the payroll report (#report).
   // Each page keeps its own files.
   var state = { files: [], forms: [], activeBy: {}, page: pageFromHash(), cfg: loadCfg(), sessionPassword: null };
-  function pageFromHash() { return /^#report/i.test(location.hash) ? 'report' : /^#sick/i.test(location.hash) ? 'sick' : /^#combine/i.test(location.hash) ? 'combine' : 'check'; }
+  function pageFromHash() { return /^#report/i.test(location.hash) ? 'report' : /^#sick/i.test(location.hash) ? 'sick' : /^#combine/i.test(location.hash) ? 'combine' : /^#next/i.test(location.hash) ? 'next' : 'check'; }
   function pageFiles() { return state.files.filter(function (f) { return f.page === state.page; }); }
   Object.defineProperty(state, 'active', { get: function () { return state.activeBy[state.page] || null; }, set: function (v) { state.activeBy[state.page] = v; } });
   function applyPage() {
-    var rep = state.page === 'report', sick = state.page === 'sick', comb = state.page === 'combine';
+    var rep = state.page === 'report', sick = state.page === 'sick', comb = state.page === 'combine', nxt = state.page === 'next';
     document.body.classList.toggle('page-sick', sick);
+    document.body.classList.toggle('page-next', nxt);
     document.body.classList.toggle('page-combine', comb);
     document.body.classList.toggle('page-report', rep);
     $$('[data-page]').forEach(function (a) { var on = a.dataset.page === state.page; a.classList.toggle('on', on); if (on) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
     $('#dropTitle').textContent = rep ? 'Drop the summary sheet here' : "Drop this month's payroll workbook and holiday forms here";
     $('.brand-sub').textContent = rep ? 'Payroll report: expected pay per person to compare with the payroll software' : 'Pre-payroll checks for the Client & Summary tabs';
-    $('#checkIntro').hidden = rep || comb; $('#reportIntro').hidden = !rep; $('#combineIntro').hidden = !comb;
-    $('.samples').hidden = comb;
-    $('#dropHint').textContent = comb ? '.xlsx workbooks \u00b7 drop all of them at once' : '.xlsx workbooks, plus holiday forms as PDF or Word \u00b7 several at once is fine';
+    $('#checkIntro').hidden = rep || comb || nxt; $('#reportIntro').hidden = !rep; $('#combineIntro').hidden = !comb; $('#nextIntro').hidden = !nxt;
+    $('.samples').hidden = comb || nxt;
+    $('#dropHint').textContent = comb || nxt ? '.xlsx workbooks \u00b7 drop all of them at once' : '.xlsx workbooks, plus holiday forms as PDF or Word \u00b7 several at once is fine';
     if (comb) { $('#dropTitle').textContent = 'Drop all the site payroll workbooks here'; $('.brand-sub').textContent = 'One sheet made from the Client tab of every site workbook'; }
-    document.title = rep ? 'Payroll report \u00b7 Payroll Check' : sick ? 'Sickness to send \u00b7 Payroll Check' : comb ? 'Combine sheets \u00b7 Payroll Check' : 'Payroll Check';
+    if (nxt) { $('#dropTitle').textContent = "Drop this period's site workbooks here"; $('.brand-sub').textContent = "Makes next period's workbooks: new dates, no holiday hours, memos or comments"; }
+    document.title = rep ? 'Payroll report \u00b7 Payroll Check' : sick ? 'Sickness to send \u00b7 Payroll Check' : comb ? 'Combine sheets \u00b7 Payroll Check' : nxt ? 'Next period \u00b7 Payroll Check' : 'Payroll Check';
     if (sick) $('.brand-sub').textContent = 'Sickness to send to payroll, from every workbook checked this period';
     render();
   }
@@ -89,7 +91,7 @@
   function handleFiles(list) {
     var forms = [];
     Array.prototype.forEach.call(list || [], function (f) {
-      if (state.page === 'combine' && !/\.(xlsx|xlsm|xls|xlsb)$/i.test(f.name)) { toast(f.name + ' is not an Excel workbook'); return; }
+      if ((state.page === 'combine' || state.page === 'next') && !/\.(xlsx|xlsm)$/i.test(f.name)) { toast(f.name + ' is not an Excel workbook (.xlsx)'); return; }
       if (FORM_RE.test(f.name) && !/\.(xlsx|xlsm|xls|xlsb)$/i.test(f.name)) { forms.push(f); return; }
       if (!/\.(xlsx|xlsm|xls|xlsb)$/i.test(f.name)) { toast(f.name + ' is not an Excel workbook or a holiday form'); return; }
       var order = ++dropSeq; // keep the order the files were dropped in, whichever is read first
@@ -106,6 +108,7 @@
     state.active = entry.id;
     render();
     var bytes = new Uint8Array(buf);
+    if (entry.page === 'next') entry.raw = bytes; // the original, to put the same password back on
     sha256(bytes).then(function (h) { entry.sha256 = h; });
     var open;
     if (DEC.isEncrypted(XLSX.CFB, bytes)) {
@@ -115,6 +118,8 @@
     } else open = Promise.resolve(bytes);
     open.then(function (plain) {
       if (!plain) { removeFile(entry.id); return; }
+      // the next period page edits the workbook's own files, so it keeps the bytes and reads nothing else here
+      if (entry.page === 'next') { entry.plain = plain; entry.status = 'done'; render(); return; }
       // the combine page keeps number formats so the combined sheet shows figures the same way
       entry.wb = XLSX.read(plain, { type: 'array', cellFormula: true, cellDates: true, cellNF: entry.page === 'combine', cellStyles: false });
       runEntry(entry);
@@ -141,7 +146,7 @@
 
   async function unlock(entry, bytes) {
     if (state.sessionPassword) {
-      try { return await DEC.decrypt(XLSX.CFB, bytes, state.sessionPassword); } catch (e) { if (e.code !== 'BAD_PASSWORD') throw e; }
+      try { var o = await DEC.decrypt(XLSX.CFB, bytes, state.sessionPassword); entry.password = state.sessionPassword; return o; } catch (e) { if (e.code !== 'BAD_PASSWORD') throw e; }
     }
     var dlg = $('#dlgPassword'), inp = $('#pwInput'), err = $('#pwErr');
     $('#pwFile').textContent = entry.name;
@@ -156,6 +161,7 @@
         $('#pwOk').disabled = true; $('#pwOk').textContent = 'Opening…';
         try {
           var out = await DEC.decrypt(XLSX.CFB, bytes, pw);
+          entry.password = pw; // kept in memory only, so the next period's copy gets the same password
           if ($('#pwRemember').checked) state.sessionPassword = pw;
           cleanup(); dlg.close(); resolve(out);
         } catch (ex) {
@@ -188,6 +194,7 @@
     if (state.page === 'sick') { renderSick($('#results')); return; }
     drop.hidden = false;
     if (state.page === 'combine') { renderCombine($('#results')); return; }
+    if (state.page === 'next') { renderNext($('#results')); return; }
     var files = pageFiles(), any = files.length > 0;
     $('#empty').hidden = any;
     drop.classList.toggle('compact', any);
@@ -1211,6 +1218,136 @@
         setTimeout(function () { URL.revokeObjectURL(a.href); }, 5000);
       }).catch(function (e) { toast('Could not make the workbook: ' + e.message); })
         .then(function () { dl.disabled = false; dl.textContent = 'Download combined workbook'; });
+    });
+  }
+
+  // ---------- next period (#next) ----------
+  // Each site workbook made ready for next period; see nextperiod.js. Only the Client tab's dates,
+  // holiday hours, memo amounts and comments change, and the file name.
+  var NP = window.NextPeriod;
+  state.next = { from: null, period: null, codes: false };
+  function nextFiles() { return state.files.filter(function (f) { return f.page === 'next'; }).sort(function (a, b) { return a.order - b.order; }); }
+  function npDate(t, yr) { return t == null ? '' : new Date(t).toLocaleDateString('en-GB', { weekday: yr === 'w' ? 'short' : undefined, day: 'numeric', month: 'short', year: yr ? 'numeric' : undefined, timeZone: 'UTC' }); }
+  function npRange(a, b) { return a == null ? '?' : npDate(a, new Date(a).getUTCFullYear() !== new Date(b).getUTCFullYear()) + ' – ' + npDate(b, true); }
+  function npMost(list) { var c = {}, best = null; list.forEach(function (x) { if (x == null) return; c[x] = (c[x] || 0) + 1; if (best == null || c[x] > c[best]) best = x; }); return best == null ? null : +best; }
+  function npRoll(f, from, period, codes) {
+    var key = [from, period, codes].join('|');
+    if (f._np && f._np.key === key) return f._np;
+    var r = { key: key };
+    try { r.res = NP.roll(XLSX, f.plain, { fileName: f.name, from: from, period: period, clearCodes: codes }); }
+    catch (e) { console.error(e); r.err = e.message; }
+    f._np = r; return r;
+  }
+  function npSettings(files) {
+    // the next period most of the workbooks lead to, unless it has been changed by hand
+    var auto = files.map(function (f) { if (!f._auto) f._auto = npRoll(f, null, null, false); return f._auto.res; }).filter(Boolean);
+    var autoFrom = npMost(auto.map(function (r) { return r.newFrom; }));
+    var from = state.next.from != null ? state.next.from : autoFrom;
+    var period = state.next.period != null ? state.next.period : npMost(auto.map(function (r) { return r.newPeriod; }));
+    var days = npMost(auto.map(function (r) { return r.days; })) || 28;
+    return { from: from, autoFrom: autoFrom, period: period, days: days, auto: auto };
+  }
+  function npSave(f, r) {
+    var p = (f.encrypted && f.password) ? DEC.encrypt(XLSX.CFB, r.bytes, f.password, f.raw) : Promise.resolve(r.bytes);
+    return p.then(function (bytes) { return { name: r.name, bytes: bytes }; });
+  }
+  function npDownload(name, bytes, type) {
+    var a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([bytes], { type: type || 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
+    a.download = name; document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(function () { URL.revokeObjectURL(a.href); }, 5000);
+  }
+  // the zip writer leaves the files' dates empty (shown as 1980); give them today's
+  function npZipTimes(u, d) {
+    var dv = new DataView(u.buffer, u.byteOffset, u.byteLength);
+    var time = (d.getHours() << 11) | (d.getMinutes() << 5) | (d.getSeconds() >> 1), date = ((d.getFullYear() - 1980) << 9) | ((d.getMonth() + 1) << 5) | d.getDate();
+    for (var e = u.length - 22; e >= 0; e--) {
+      if (dv.getUint32(e, true) !== 0x06054b50) continue;
+      var n = dv.getUint16(e + 10, true), p = dv.getUint32(e + 16, true);
+      for (var i = 0; i < n && p + 46 <= u.length && dv.getUint32(p, true) === 0x02014b50; i++) {
+        dv.setUint16(p + 12, time, true); dv.setUint16(p + 14, date, true);
+        var loc = dv.getUint32(p + 42, true);
+        if (dv.getUint32(loc, true) === 0x04034b50) { dv.setUint16(loc + 10, time, true); dv.setUint16(loc + 12, date, true); }
+        p += 46 + dv.getUint16(p + 28, true) + dv.getUint16(p + 30, true) + dv.getUint16(p + 32, true);
+      }
+      break;
+    }
+    return u;
+  }
+  function renderNext(out) {
+    var files = nextFiles();
+    $('#fileTabs').hidden = true;
+    $('#empty').hidden = files.length > 0;
+    drop.classList.toggle('compact', files.length > 0);
+    if (!files.length) { out.innerHTML = ''; return; }
+    var ready = files.filter(function (f) { return f.status === 'done'; });
+    var busy = files.some(function (f) { return f.status === 'loading'; });
+    var S = npSettings(ready), codes = state.next.codes;
+    var to = S.from == null ? null : S.from + (S.days - 1) * 86400000;
+    var good = 0;
+    var rows = files.map(function (f) {
+      var au = f._auto && f._auto.res, r = null;
+      if (f.status === 'done' && S.from != null) {
+        // the worked-out dates are the ones in use: no need to make the workbook again
+        if (au && au.newFrom === S.from && au.newPeriod === S.period && !codes) { r = f._np = f._auto; } else r = npRoll(f, S.from, S.period, codes);
+      }
+      var x = r && r.res;
+      var status = f.status === 'error' ? '<span class="sev err">' + esc(f.error) + '</span>' : f.status === 'loading' ? '<span class="muted">' + (f.encrypted ? 'Waiting for the password…' : 'Reading…') + '</span>' : r && r.err ? '<span class="sev err">' + esc(r.err) + '</span>' : '';
+      var notes = [];
+      if (x) {
+        good++;
+        if (au && au.newFrom !== S.autoFrom) notes.push('This workbook was for ' + npRange(x.from, x.to) + ', not the same period as the others. It still gets the dates above.');
+        if (x.oddHeadings) notes.push('Some day headings did not match the rest. They all show the new dates now.');
+        if (x.counts.formulasLeft) notes.push(x.counts.formulasLeft + ' day heading' + (x.counts.formulasLeft === 1 ? ' is a formula and was' : 's are formulas and were') + ' left as they are.');
+        if (f.encrypted && !f.password) notes.push('The password could not be kept, so the new file has none.');
+      }
+      var ch = x ? [x.counts.dates + ' day heading' + (x.counts.dates === 1 ? '' : 's'),
+        x.counts.hol + ' holiday hours', x.counts.memo + ' memo amount' + (x.counts.memo === 1 ? '' : 's'), x.counts.comments + ' comment' + (x.counts.comments === 1 ? '' : 's')]
+        .concat(codes ? [x.counts.codes + ' day code' + (x.counts.codes === 1 ? '' : 's') + (x.counts.codes ? ' (' + Object.keys(x.codes).map(function (k) { return x.codes[k] + ' ' + k; }).join(', ') + ')' : '')] : []) : [];
+      return '<tr><td><b>' + esc(f.name) + '</b>' + (status ? '<div>' + status + '</div>' : '') + (x ? '<div class="muted small">' + esc(npRange(x.from, x.to)) + (x.period != null ? ' &middot; Period ' + x.period : '') + '</div>' : '') + '</td>' +
+        '<td>' + (x ? '<b>' + esc(x.name) + '</b><div class="muted small">' + esc(npRange(x.newFrom, x.newTo)) + (f.encrypted && f.password ? ' &middot; same password' : '') + '</div>' : '') + '</td>' +
+        '<td class="small">' + (x ? 'Changed: ' + ch.join(' &middot; ') : '') + (notes.length ? '<ul class="notes">' + notes.map(function (n) { return '<li>' + esc(n) + '</li>'; }).join('') + '</ul>' : '') + '</td>' +
+        '<td class="no-print">' + (x ? '<button class="btn" type="button" data-npdl="' + f.id + '">Download</button>' : '') + '</td>' +
+        '<td class="no-print"><button class="iconbtn" type="button" data-npdel="' + f.id + '" aria-label="Remove ' + esc(f.name) + '">&times;</button></td></tr>';
+    }).join('');
+    out.innerHTML = '<div class="card combine nextp">' +
+      '<div class="sick-head"><div><h2>Next period</h2><div class="muted">' + files.length + ' workbook' + (files.length === 1 ? '' : 's') + (S.from != null ? ' &middot; becomes ' + esc(npRange(S.from, to)) : '') + '</div></div>' +
+        '<span class="grow"></span><button class="btn primary" type="button" data-act="npall"' + (busy || !good ? ' disabled' : '') + '>Download all (' + good + ') as one .zip</button></div>' +
+      '<div class="np-set">' +
+        '<label>Period <input type="number" min="1" max="13" id="npPeriod" value="' + (S.period != null ? S.period : '') + '"></label>' +
+        '<label>First day <input type="date" id="npFrom" value="' + (S.from != null ? NP.iso(S.from) : '') + '"></label>' +
+        '<span class="muted">to ' + (to != null ? esc(npDate(to, 'w')) : '?') + '</span>' +
+        (state.next.from != null || state.next.period != null ? '<button class="linkbtn" type="button" data-act="npauto">Back to the worked-out dates</button>' : '') +
+        '<label class="np-codes"><input type="checkbox" id="npCodes"' + (codes ? ' checked' : '') + '> Also empty day boxes that hold a letter (H, S, SSP, ML, PL…)</label>' +
+      '</div>' +
+      '<div class="table-wrap"><table class="tbl"><thead><tr><th>This period\'s workbook</th><th>Next period\'s workbook</th><th>What changes</th><th class="no-print"></th><th class="no-print"></th></tr></thead><tbody>' + rows + '</tbody></table></div>' +
+      '<p class="muted small">Only the Client tab changes. Hours, rates, people, formulas, formatting and the other tabs stay as they are. Figures that used the holiday hours or memo amounts (holiday pay, totals, the Summary tab) are worked out again, and Excel works everything out again when the file is opened.</p>' +
+      '</div>';
+    $$('[data-npdel]', out).forEach(function (b) { b.addEventListener('click', function () { removeFile(b.dataset.npdel); }); });
+    var pIn = $('#npPeriod', out), dIn = $('#npFrom', out), cIn = $('#npCodes', out);
+    pIn.addEventListener('change', function () { var n = parseInt(pIn.value, 10); state.next.period = n >= 1 && n <= 13 ? n : null; render(); });
+    dIn.addEventListener('change', function () { var t = Date.parse(dIn.value + 'T00:00:00Z'); state.next.from = isNaN(t) ? null : t; render(); });
+    cIn.addEventListener('change', function () { state.next.codes = cIn.checked; render(); });
+    var au = $('[data-act="npauto"]', out); if (au) au.addEventListener('click', function () { state.next.from = null; state.next.period = null; render(); });
+    $$('[data-npdl]', out).forEach(function (b) {
+      b.addEventListener('click', function () {
+        var f = files.filter(function (x) { return x.id === b.dataset.npdl; })[0];
+        b.disabled = true; b.textContent = f.encrypted ? 'Adding the password…' : 'Preparing…';
+        npSave(f, f._np.res).then(function (o) { npDownload(o.name, o.bytes); }).catch(function (e) { toast('Could not make the workbook: ' + e.message); })
+          .then(function () { b.disabled = false; b.textContent = 'Download'; });
+      });
+    });
+    var all = $('[data-act="npall"]', out);
+    if (all) all.addEventListener('click', function () {
+      all.disabled = true; all.textContent = 'Preparing…';
+      var list = files.filter(function (f) { return f._np && f._np.res && f.status === 'done'; });
+      list.reduce(function (p, f) { return p.then(function (acc) { return npSave(f, f._np.res).then(function (o) { acc.push(o); return acc; }); }); }, Promise.resolve([]))
+        .then(function (outs) {
+          var z = XLSX.CFB.utils.cfb_new(), used = {};
+          outs.forEach(function (o) { var n = o.name, i = 1; while (used[n.toLowerCase()]) n = o.name.replace(/(\.[^.]+)$/, ' (' + (++i) + ')$1'); used[n.toLowerCase()] = 1; XLSX.CFB.utils.cfb_add(z, n, o.bytes, { mt: new Date() }); });
+          var zip = npZipTimes(new Uint8Array(XLSX.CFB.write(z, { fileType: 'zip', type: 'array', compression: true })), new Date());
+          npDownload((S.period != null ? 'Period ' + S.period + ' ' : 'Next period ') + 'workbooks.zip', zip, 'application/zip');
+        }).catch(function (e) { toast('Could not make the zip: ' + e.message); })
+        .then(function () { all.disabled = false; all.textContent = 'Download all (' + good + ') as one .zip'; });
     });
   }
 

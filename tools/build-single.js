@@ -18,6 +18,7 @@ html = html.replace(/<script src="forms\.js(\?v=[^"]*)?"><\/script>/, () => '<sc
 html = html.replace(/<script src="combine\.js(\?v=[^"]*)?"><\/script>/, () => '<script>\n' + js('combine.js') + '\n</script>\n' +
   // the styled Excel writer, loaded only when a combined workbook is downloaded
   '<script type="text/plain" data-lib="vendor/xlsx-style/xlsx-style.min.js">\n' + js('vendor/xlsx-style/xlsx-style.min.js') + '\n</script>');
+html = html.replace(/<script src="nextperiod\.js(\?v=[^"]*)?"><\/script>/, () => '<script>\n' + js('nextperiod.js') + '\n</script>');
 html = html.replace(/<script src="checker\.js(\?v=[^"]*)?"><\/script>/, () => '<script>window.PC_SAMPLES = ' + JSON.stringify(samples) + ';</script>\n<script>\n' + js('checker.js') + '\n</script>');
 html = html.replace(/<script src="app\.js(\?v=[^"]*)?"><\/script>/, () => '<script>\n' + js('app.js') + '\n</script>');
 if (/<script src=|href="styles\.css"/.test(html)) throw new Error('an external file is still referenced');

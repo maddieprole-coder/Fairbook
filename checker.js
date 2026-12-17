@@ -384,13 +384,15 @@
       parsed.forEach(function (ph) {
         var site = (blocks.filter(function (b) { return b.header === ph.hr; })[0] || {}).site || '';
         var where = site ? ' (' + site + ')' : '';
-        var dates = {}, bad = 0, firstBreak = null, prevDate = null, prevC = null, probs = [];
+        var dates = {}, bad = 0, firstBreak = null, prevDate = null, prevC = null, probs = [], roll = 0, prevMonth = null;
         ph.days.forEach(function (d) {
           if (!d.p) return;
           var dt = d.p.date;
           if (!dt && d.p.day) {
-            // a date that rolls into the next year (Dec -> Jan) stays in sequence
-            var yr = best + (prevDate && d.p.month < prevDate.getUTCMonth() - 6 ? 1 : 0);
+            // a period that runs from December into January: once the months go back to January, the rest are next year
+            if (prevMonth != null && d.p.month < prevMonth - 6) roll++;
+            prevMonth = d.p.month;
+            var yr = best + roll;
             dt = utc(yr, d.p.month, d.p.day);
             if (dt.getUTCDate() !== d.p.day) { bad++; probs.push({ d: d, msg: '"' + d.p.text + '" is not a real date' }); dt = null; }
             else if (d.p.weekday != null && dt.getUTCDay() !== d.p.weekday) { bad++; probs.push({ d: d, msg: '"' + d.p.text + '": ' + d.p.day + ' ' + dt.toLocaleDateString('en-GB', { month: 'short', timeZone: 'UTC' }) + ' ' + dt.getUTCFullYear() + ' is a ' + dt.toLocaleDateString('en-GB', { weekday: 'long', timeZone: 'UTC' }) }); }

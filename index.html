@@ -6,7 +6,7 @@
 <title>Payroll Check</title>
 <meta name="description" content="Drag in a monthly payroll workbook and check every formula, total, holiday and input before payroll runs. Files never leave your computer.">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%234f46e5'/%3E%3Cpath d='M9 16.5l4.5 4.5L23 11.5' stroke='white' stroke-width='3.2' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
-<link rel="stylesheet" href="styles.css?v=202612160910">
+<link rel="stylesheet" href="styles.css?v=202612171112">
 </head>
 <body>
 <header class="topbar">
@@ -22,6 +22,7 @@
     <a href="#report" data-page="report">Payroll report</a>
     <a href="#sick" data-page="sick">Sickness</a>
     <a href="#combine" data-page="combine">Combine sheets</a>
+    <a href="#next" data-page="next">Next period</a>
   </nav>
   <nav class="top-actions">
     <button class="btn ghost" id="btnHistory" type="button"><svg viewBox="0 0 24 24" class="ico"><path d="M12 8v4l3 2M3.05 11a9 9 0 1 1 .5 4M3 4v5h5"/></svg>Sign-off history <span class="pill" id="histCount">0</span></button>
@@ -59,6 +60,17 @@
         <li><b>No figure changes.</b> Every cell is copied exactly as it is. Formulas move with their rows, and each one is worked out again to make sure it gives the same figure as before. If one would not, that cell keeps its figure instead, and you are told which.</li>
         <li>Each workbook also gets a quick check, so you can see which ones still have errors before you send it.</li>
         <li>Nothing is uploaded. It is all done in your browser.</li>
+      </ul>
+    </div>
+    <div class="report-intro" id="nextIntro" hidden>
+      <h2>Next period</h2>
+      <p>Drop in this period's site workbooks (password-protected ones too). Each one comes back ready for next period, with the same formatting, formulas, people, rates and hours. On the Client tab:</p>
+      <ul>
+        <li><b>Dates</b>: the day headings move on to next period's dates.</li>
+        <li><b>HOL PAY HOURS</b> and <b>MEMO AMOUNT £</b> are emptied.</li>
+        <li><b>Comments</b> (the notes on cells) are removed.</li>
+        <li><b>File name</b>: the period number and dates change, e.g. Period 10 … 14Nov - 11Dec becomes Period 11 … 12Dec - 8Jan.</li>
+        <li>A workbook with a password keeps the same password. Nothing is uploaded.</li>
       </ul>
     </div>
     <p class="samples">No workbook to hand? Try a demo:
@@ -132,12 +144,13 @@
 
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-<script src="vendor/xlsx.full.min.js?v=202612160910"></script>
-<script src="decrypt.js?v=202612160910"></script>
-<script src="forms.js?v=202612160910"></script>
-<script src="combine.js?v=202612160910"></script>
-<script src="checker.js?v=202612160910"></script>
-<script src="app.js?v=202612160910"></script>
+<script src="vendor/xlsx.full.min.js?v=202612171112"></script>
+<script src="decrypt.js?v=202612171112"></script>
+<script src="forms.js?v=202612171112"></script>
+<script src="combine.js?v=202612171112"></script>
+<script src="nextperiod.js?v=202612171112"></script>
+<script src="checker.js?v=202612171112"></script>
+<script src="app.js?v=202612171112"></script>
 <script>
   // If something did not load, say so on the page instead of failing silently
   (function () {
