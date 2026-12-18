@@ -1,7 +1,7 @@
 /*
 - Next period: turns this period's site workbook into next period's.
 - Automatically decrypts password-protected workbooks using "fairbook25" (requires xlsx-populate)
-- and removes sheet/workbook protection tags.
+- and removes sheet protection (all tabs), workbook protection, and fileSharing locks.
 - Unencrypted files run synchronously (returning the result object directly);
 - encrypted files return a Promise that resolves to the result object after decryption.
 - Only the Client tab changes, and only these things:
@@ -419,8 +419,23 @@
     var dp = dropSheetProtection(xml); xml = dp.xml; counts.unprotected += dp.removed;
     zip.put(path, xml);
 
+    // Strip sheetProtection from all other tabs
+    wb.SheetNames.forEach(function (sn) {
+      if (sn === book.sheet) return;
+      var p = sheetPath(zip, sn);
+      if (!p) return;
+      var otherXml = zip.text(p);
+      if (!otherXml || !/sheetProtection/i.test(otherXml)) return;
+      var odp = dropSheetProtection(otherXml);
+      if (odp.removed) {
+        counts.unprotected += odp.removed;
+        zip.put(p, odp.xml);
+      }
+    });
+
+    // Strip workbookProtection and fileSharing (read-only/modify password)
     var wbx = zip.text('xl/workbook.xml');
-    wbx = wbx.replace(/<(?:\w+:)?workbookProtection\b[^>]*?(?:\/>|>[\s\S]*?<\/(?:\w+:)?workbookProtection>)/g, function () {
+    wbx = wbx.replace(/<(?:\w+:)?(?:workbookProtection|fileSharing)\b[^>]*?(?:\/>|>[\s\S]*?<\/(?:\w+:)?(?:workbookProtection|fileSharing)>)/g, function () {
       counts.unprotected++;
       return '';
     });
