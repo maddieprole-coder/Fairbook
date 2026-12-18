@@ -2,6 +2,8 @@
 - Next period: turns this period's site workbook into next period's.
 - Automatically decrypts password-protected workbooks using "fairbook25" (requires xlsx-populate)
 - and removes sheet/workbook protection tags.
+- Unencrypted files run synchronously (returning the result object directly);
+- encrypted files return a Promise that resolves to the result object after decryption.
 - Only the Client tab changes, and only these things:
 -   - the day headings (Sat 14th November …) move on to the next period's dates
 -   - HOL PAY HOURS are emptied
@@ -49,14 +51,15 @@
       u8[4] === 0xA1 && u8[5] === 0xB1 && u8[6] === 0x1A && u8[7] === 0xE1;
   }
 
-  // Decrypts a password-protected .xlsx using xlsx-populate and returns plain unencrypted bytes
-  async function decryptBytes(bytes, password) {
+  // Decrypts a password-protected .xlsx using xlsx-populate and returns a Promise of plain unencrypted bytes
+  function decryptBytes(bytes, password) {
     var XlsxPopulate = root.XlsxPopulate || (typeof require !== 'undefined' ? require('xlsx-populate') : null);
     if (!XlsxPopulate) {
-      throw new Error('xlsx-populate is required to decrypt password-protected workbooks.');
+      return Promise.reject(new Error('xlsx-populate is required to decrypt password-protected workbooks.'));
     }
-    var wb = await XlsxPopulate.fromDataAsync(bytes, { password: password });
-    return await wb.outputAsync({ type: 'uint8array' });
+    return XlsxPopulate.fromDataAsync(bytes, { password: password }).then(function (wb) {
+      return wb.outputAsync({ type: 'uint8array' });
+    });
   }
 
   // "Sat 14th November", "Sun 15th Apr", " Fri 10th Apr", "Saturday 14 November 2026"
@@ -328,17 +331,7 @@
   }
 
   // ---------- the change itself ----------
-  // bytes: the workbook (encrypted with fairbook25 or unencrypted).
-  // opts: { fileName, from (new first day, ms UTC), period, clearCodes, today, password }
-  async function roll(XLSX, bytes, opts) {
-    opts = opts || {};
-    var decrypted = false;
-    if (isEncrypted(bytes)) {
-      var pw = opts.password != null ? opts.password : DEFAULT_PASSWORD;
-      bytes = await decryptBytes(bytes, pw);
-      decrypted = true;
-    }
-
+  function rollPlain(XLSX, bytes, opts, decrypted) {
     var wb = XLSX.read(bytes, { type: 'array', cellFormula: true, cellDates: true });
     var info = detect(XLSX, wb, opts.fileName, opts.today);
     var newFrom = opts.from != null ? opts.from : info.from != null ? info.from + info.days * DAY_MS : null;
@@ -439,8 +432,21 @@
       bytes: zip.bytes(), name: nextName(opts.fileName, info, newFrom, newTo, newPeriod),
       from: info.from, to: info.to, newFrom: newFrom, newTo: newTo, days: info.days, period: info.period, newPeriod: newPeriod,
       source: info.source, oddHeadings: info.odd, counts: counts, codes: codeList, recalculated: recalculated, sheet: book.sheet,
-      blocks: book.blocks.length, decrypted: decrypted
+      blocks: book.blocks.length, decrypted: !!decrypted
     };
+  }
+
+  // bytes: the workbook (encrypted with fairbook25 or unencrypted).
+  // opts: { fileName, from (new first day, ms UTC), period, clearCodes, today, password }
+  function roll(XLSX, bytes, opts) {
+    opts = opts || {};
+    if (isEncrypted(bytes)) {
+      var pw = opts.password != null ? opts.password : DEFAULT_PASSWORD;
+      return decryptBytes(bytes, pw).then(function (plain) {
+        return rollPlain(XLSX, plain, opts, true);
+      });
+    }
+    return rollPlain(XLSX, bytes, opts, false);
   }
 
   var api = { roll: roll, detect: detect, nextName: nextName, parseLabel: parseLabel, formatLabel: formatLabel, iso: iso };
