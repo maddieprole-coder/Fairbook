@@ -1,20 +1,23 @@
 /*
- * Next period: turns this period's site workbook into next period's.
- * Only the Client tab changes, and only these things:
- *   - the day headings (Sat 14th November …) move on to the next period's dates
- *   - HOL PAY HOURS are emptied
- *   - MEMO AMOUNT £ is emptied
- *   - the comments (notes) on the Client tab are removed
- *   - optionally, day boxes with a letter code (H, S, SSP, ML, PL …) are emptied
- * Everything else (formatting, formulas, rates, hours, other tabs) is left byte for byte as it was.
- * The workbook is edited inside its own files, so nothing is lost by reading and writing it again.
- * Formulas that use the emptied cells get their figures worked out again, and Excel is told to
- * recalculate everything when the file is opened.
+- Next period: turns this period's site workbook into next period's.
+- Automatically decrypts password-protected workbooks using "fairbook25" (requires xlsx-populate)
+- and removes sheet/workbook protection tags.
+- Only the Client tab changes, and only these things:
+-   - the day headings (Sat 14th November …) move on to the next period's dates
+-   - HOL PAY HOURS are emptied
+-   - MEMO AMOUNT £ is emptied
+-   - the comments (notes) on the Client tab are removed
+-   - optionally, day boxes with a letter code (H, S, SSP, ML, PL …) are emptied
+- Everything else (formatting, formulas, rates, hours, other tabs) is left byte for byte as it was.
+- The workbook is edited inside its own files, so nothing is lost by reading and writing it again.
+- Formulas that use the emptied cells get their figures worked out again, and Excel is told to
+- recalculate everything when the file is opened.
  */
 (function (root) {
   'use strict';
   var CB = root.Combine || (typeof require !== 'undefined' ? require('./combine.js') : null);
 
+  var DEFAULT_PASSWORD = 'fairbook25';
   var MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
   var DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
   var DAYS_MID = ['Sun', 'Mon', 'Tues', 'Wed', 'Thurs', 'Fri', 'Sat'];
@@ -38,6 +41,24 @@
   function serial(t) { return Math.round((t - Date.UTC(1899, 11, 30)) / DAY_MS); }
   function fromSerial(n) { return Date.UTC(1899, 11, 30) + Math.round(n) * DAY_MS; }
 
+  // Checks if bytes start with OLE/CFB header (encrypted .xlsx) instead of ZIP header (PK\x03\x04)
+  function isEncrypted(bytes) {
+    var u8 = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+    return u8.length >= 8 &&
+      u8[0] === 0xD0 && u8[1] === 0xCF && u8[2] === 0x11 && u8[3] === 0xE0 &&
+      u8[4] === 0xA1 && u8[5] === 0xB1 && u8[6] === 0x1A && u8[7] === 0xE1;
+  }
+
+  // Decrypts a password-protected .xlsx using xlsx-populate and returns plain unencrypted bytes
+  async function decryptBytes(bytes, password) {
+    var XlsxPopulate = root.XlsxPopulate || (typeof require !== 'undefined' ? require('xlsx-populate') : null);
+    if (!XlsxPopulate) {
+      throw new Error('xlsx-populate is required to decrypt password-protected workbooks.');
+    }
+    var wb = await XlsxPopulate.fromDataAsync(bytes, { password: password });
+    return await wb.outputAsync({ type: 'uint8array' });
+  }
+
   // "Sat 14th November", "Sun 15th Apr", " Fri 10th Apr", "Saturday 14 November 2026"
   function parseLabel(s) {
     var m = /^\s*([A-Za-z]+)\.?,?\s+(\d{1,2})(st|nd|rd|th)?\s+([A-Za-z]+)\.?(?:\s+(\d{2,4}))?\s*$/.exec(String(s || ''));
@@ -47,7 +68,6 @@
     var y = m[5] ? (m[5].length === 2 ? 2000 + +m[5] : +m[5]) : null;
     var wt = m[1].replace(/\.$/, '');
     var style = {
-      // Sat, Sun, Mon, Wed and Fri are written the same in the short and middle forms, so they say nothing
       wd: DAYS.indexOf(wt) >= 0 ? 'full' : /^(tues|thurs|weds)$/i.test(wt) ? 'mid' : /^(tue|thu)$/i.test(wt) ? 'short' : null,
       mo: MONTHS.indexOf(m[4].replace(/\.$/, '')) >= 0 && m[4].length > 3 ? 'full' : 'short',
       ord: !!m[3], year: m[5] ? m[5].length : 0
@@ -61,14 +81,11 @@
     var y = style.year === 4 ? ' ' + dt.getUTCFullYear() : style.year === 2 ? ' ' + String(dt.getUTCFullYear()).slice(2) : '';
     return w + ' ' + (style.ord ? ord(d) : d) + ' ' + m + y;
   }
-  // A day and month without a year. A workbook being moved on is this period's or an earlier one,
-  // so the year is the latest that is not more than about two months ahead of today,
-  // and, when the day name is known, one where that date falls on that day.
   function nearestYear(mo, d, near, wd) {
     var y0 = new Date(near).getUTCFullYear(), best = null;
     for (var y = y0 + 1; y >= y0 - 12; y--) {
       var t = utc(y, mo, d);
-      if (new Date(t).getUTCMonth() !== mo) continue; // 29 February
+      if (new Date(t).getUTCMonth() !== mo) continue;
       if (t > near + 62 * DAY_MS) continue;
       if (wd != null && wd >= 0 && new Date(t).getUTCDay() !== wd) continue;
       best = t; break;
@@ -80,8 +97,6 @@
   function cellAt(XLSX, ws, r, c) { return ws[XLSX.utils.encode_cell({ r: r, c: c })]; }
   function dayCols(b) { var o = []; b.map.weeks.slice(0, 4).forEach(function (w, wi) { w.days.forEach(function (c, di) { o.push({ c: c, off: wi * 7 + di }); }); }); return o; }
 
-  // Works out this period from the day headings (most headings agree; one odd heading is outvoted),
-  // falling back to the dates in the file name.
   function detect(XLSX, wb, fileName, today) {
     today = today == null ? Date.now() : today;
     var book = CB.readBook(XLSX, wb);
@@ -98,14 +113,13 @@
           var p = parseLabel(cell.v); if (!p) return;
           Object.keys(p.style).forEach(function (k) { if (p.style[k] == null) return; var key = k + '=' + JSON.stringify(p.style[k]); styleVotes[key] = (styleVotes[key] || 0) + 1; });
           t = p.y ? utc(p.y, p.mo, p.d) : nearestYear(p.mo, p.d, today, p.wd);
-          if (t == null || new Date(t).getUTCDay() !== p.wd) return; // the day name does not fit the date
+          if (t == null || new Date(t).getUTCDay() !== p.wd) return;
         }
         var start = t - x.off * DAY_MS;
         votes[start] = (votes[start] || 0) + 1;
       });
     });
     var best = null; Object.keys(votes).forEach(function (k) { if (best == null || votes[k] > votes[best]) best = k; });
-    // each part of the heading written the way most headings write it
     style = { wd: 'short', mo: 'full', ord: true, year: 0 };
     ['wd', 'mo', 'ord', 'year'].forEach(function (part) {
       var best2 = null;
@@ -130,7 +144,6 @@
     return { from: list[0], to: list[1] || null };
   }
 
-  // The new file name: period number + 1 (13 goes back to 1) and the dates moved on, written the same way.
   function nextName(name, info, newFrom, newTo, newPeriod) {
     var base = String(name || 'workbook.xlsx'), ext = (base.match(/\.[a-z0-9]+$/i) || ['.xlsx'])[0];
     base = base.slice(0, base.length - ext.length);
@@ -163,7 +176,7 @@
       bytes: function () { return new Uint8Array(XLSX.CFB.write(z, { fileType: 'zip', type: 'array', compression: true })); }
     };
   }
-  function resolve(base, target) { // xl/worksheets/sheet1.xml + ../comments1.xml
+  function resolve(base, target) {
     if (target.charAt(0) === '/') return target.slice(1);
     var parts = base.split('/'); parts.pop();
     target.split('/').forEach(function (s) { if (s === '..') parts.pop(); else if (s !== '.') parts.push(s); });
@@ -181,7 +194,6 @@
     return rel ? resolve('xl/workbook.xml', attr(rel, 'Target')) : null;
   }
 
-  // Calls fn(ref, attrs, inner) for every cell in the sheet XML; fn returns new XML for the cell, or undefined to keep it.
   function eachCell(xml, fn) {
     return xml.replace(/<c\b([^>]*?)(\/>|>([\s\S]*?)<\/c>)/g, function (all, attrs, _, inner) {
       var ref = attr(attrs, 'r'); if (!ref) return all;
@@ -191,7 +203,6 @@
   }
   function noType(attrs) { return attrs.replace(/\st="[^"]*"/, ''); }
 
-  // Removes the comments (notes and threaded comments) from one sheet.
   function dropComments(zip, path, xml) {
     var rp = relsPath(path), rels = zip.text(rp), removed = 0;
     if (!rels) return { xml: xml, removed: 0 };
@@ -204,7 +215,6 @@
         gone[id] = target;
       } else if (/threadedComment/i.test(type)) gone[id] = target;
       else if (/\/vmlDrawing$/.test(type)) {
-        // the drawing that shows the notes; it can also hold buttons or tick boxes, which stay
         var v = zip.text(target) || '';
         var kept = v.replace(/<v:shape\b[\s\S]*?<\/v:shape>/g, function (s) { return /ObjectType="Note"/.test(s) ? '' : s; });
         if (!/<v:shape\b/.test(kept)) gone[id] = target;
@@ -221,11 +231,20 @@
     return { xml: xml, removed: removed };
   }
 
+  function dropSheetProtection(xml) {
+    var removed = 0;
+    var out = xml.replace(/<(?:\w+:)?sheetProtection\b[^>]*?(?:\/>|>[\s\S]*?<\/(?:\w+:)?sheetProtection>)/g, function () {
+      removed++;
+      return '';
+    });
+    return { xml: out, removed: removed };
+  }
+
   // ---------- working formulas out ----------
   var SHEET = "(?:'((?:[^']|'')+)'|([A-Za-z0-9_.]+))!";
   var AREA = '\\$?[A-Z]{1,3}(?:\\$?[0-9]+)?(?::\\$?[A-Z]{1,3}(?:\\$?[0-9]+)?)?';
   function sheetOf(m1, m2) { return m1 != null ? m1.replace(/''/g, "'") : m2; }
-  function areaOf(XLSX, model, a) { // A1, A1:B9 or A:A (to the last row used)
+  function areaOf(XLSX, model, a) {
     var p = a.replace(/\$/g, '').split(':'), lastRow = model['!last'];
     var one = function (x, end) { var m = /^([A-Z]+)([0-9]+)?$/.exec(x); return { c: XLSX.utils.decode_col(m[1]), r: m[2] ? +m[2] - 1 : (end ? lastRow : 0) }; };
     var s = one(p[0], false), e = p[1] ? one(p[1], true) : { c: s.c, r: s.r };
@@ -233,10 +252,8 @@
   }
   function num(x) { return x && x.t === 'n' ? x.v : null; }
   function lit(v) { return v < 0 ? '(' + String(v) + ')' : String(v); }
-  // Replaces what the small evaluator cannot read (other tabs, SUMIF) with plain numbers.
   function inline(XLSX, models, f, here) {
     var bad = false;
-    // SUMIF(range, criterion, sum range) with a plain criterion: a name, a word or a number
     f = f.replace(new RegExp('SUMIF\\(\\s*(?:' + SHEET + ')?(' + AREA + ')\\s*,\\s*(?:(?:' + SHEET + ')?(\\$?[A-Z]{1,3}\\$?[0-9]+)|"([^"]*)"|([0-9.]+))\\s*,\\s*(?:' + SHEET + ')?(' + AREA + ')\\s*\\)', 'gi'),
       function (all, q1, q2, rng, c1, c2, cref, cstr, cnum, s1, s2, srng) {
         var rm = models[sheetOf(q1, q2) || here], sm = models[sheetOf(s1, s2) || here], cm = models[sheetOf(c1, c2) || here];
@@ -244,9 +261,8 @@
         var crit;
         if (cref != null) { var cc = cm[cref.replace(/\$/g, '')]; crit = cc ? cc.v : ''; } else crit = cstr != null ? cstr : +cnum;
         if (typeof crit === 'string' && /[<>=*?~]/.test(crit)) { bad = true; return all; }
-        if (crit === '' || crit == null) { bad = true; return all; } // empty cells would match: not worked out here
+        if (crit === '' || crit == null) { bad = true; return all; }
         var R = areaOf(XLSX, rm, rng), S = areaOf(XLSX, sm, srng), t = 0;
-        // only rows that hold a cell can match, so whole columns are quick even with a stray cell far below
         for (var c = R.s.c; c <= R.e.c; c++) (rm['!byCol'][c] || []).forEach(function (r) {
           if (r < R.s.r || r > R.e.r) return;
           var x = rm[XLSX.utils.encode_cell({ r: r, c: c })], v = x ? x.v : '';
@@ -259,7 +275,6 @@
         return lit(t);
       });
     if (bad) return null;
-    // SUBTOTAL(9, …) is a SUM that leaves out other SUBTOTALs; read as SUM when the range holds none
     f = f.replace(/SUBTOTAL\(\s*(?:9|109)\s*,([^()]*)\)/gi, function (all, args) {
       args.split(',').forEach(function (a) {
         a = a.trim(); if (!/^\$?[A-Z]{1,3}\$?[0-9]+(:\$?[A-Z]{1,3}\$?[0-9]+)?$/.test(a)) { bad = true; return; }
@@ -269,7 +284,6 @@
       return 'SUM(' + args + ')';
     });
     if (bad) return null;
-    // a cell on another tab: its figure
     f = f.replace(new RegExp(SHEET + '(' + AREA + ')', 'g'), function (all, q1, q2, a) {
       var sn = sheetOf(q1, q2);
       if (sn === here) return a;
@@ -281,8 +295,6 @@
     });
     return bad ? null : f;
   }
-  // Works out every formula the evaluator can read, on every tab. clearedSheet/cleared: cells to treat as empty.
-  // Returns { sheet: { ref: number } } for the formulas it could work out.
   function recalc(XLSX, wb, clearedSheet, cleared) {
     var models = {};
     wb.SheetNames.forEach(function (sn) {
@@ -302,7 +314,7 @@
         var m = models[sn];
         Object.keys(m).forEach(function (k) {
           var cur = m[k]; if (k.charAt(0) === '!' || !cur || !cur.f) return;
-          if (cur.t !== 'n' && cur.v != null && cur.v !== '') return; // a formula showing text or an error: leave it
+          if (cur.t !== 'n' && cur.v != null && cur.v !== '') return;
           var f = inline(XLSX, models, cur.f, sn); if (f == null) return;
           var res = CB.evaluate(f, m, XLSX); if (!res || res.err) return;
           (out[sn] = out[sn] || {})[k] = res.v;
@@ -316,9 +328,17 @@
   }
 
   // ---------- the change itself ----------
-  // bytes: the workbook (not password-protected). opts: { fileName, from (new first day, ms UTC), period, clearCodes, today }
-  function roll(XLSX, bytes, opts) {
+  // bytes: the workbook (encrypted with fairbook25 or unencrypted).
+  // opts: { fileName, from (new first day, ms UTC), period, clearCodes, today, password }
+  async function roll(XLSX, bytes, opts) {
     opts = opts || {};
+    var decrypted = false;
+    if (isEncrypted(bytes)) {
+      var pw = opts.password != null ? opts.password : DEFAULT_PASSWORD;
+      bytes = await decryptBytes(bytes, pw);
+      decrypted = true;
+    }
+
     var wb = XLSX.read(bytes, { type: 'array', cellFormula: true, cellDates: true });
     var info = detect(XLSX, wb, opts.fileName, opts.today);
     var newFrom = opts.from != null ? opts.from : info.from != null ? info.from + info.days * DAY_MS : null;
@@ -330,8 +350,7 @@
     if (!path) throw new Error('Could not find the ' + book.sheet + ' tab inside the workbook.');
     var xml = zip.text(path);
 
-    // what to change, cell by cell
-    var edits = {}, counts = { dates: 0, hol: 0, memo: 0, codes: 0, comments: 0, formulasLeft: 0 }, codeList = {};
+    var edits = {}, counts = { dates: 0, hol: 0, memo: 0, codes: 0, comments: 0, formulasLeft: 0, unprotected: 0 }, codeList = {};
     function enc(r, c) { return XLSX.utils.encode_cell({ r: r, c: c }); }
     book.blocks.forEach(function (b) {
       if (b.map.weeks.length >= 4) dayCols(b).forEach(function (x) {
@@ -356,7 +375,7 @@
           b.rows.forEach(function (r) {
             var ref = enc(r, c), cell = ws[ref];
             if (!cell || cell.f || cell.t !== 's' || !String(cell.v).trim()) return;
-            if (!isNaN(Number(String(cell.v).trim()))) return; // "7.5" typed as text is hours
+            if (!isNaN(Number(String(cell.v).trim()))) return;
             edits[ref] = { kind: 'clear' }; counts.codes++;
             var k = String(cell.v).trim().toUpperCase(); codeList[k] = (codeList[k] || 0) + 1;
           });
@@ -365,11 +384,8 @@
     });
     counts.dates = Object.keys(edits).filter(function (k) { return edits[k].kind === 'date'; }).length;
 
-    // Work the figures out again for formulas that used the emptied cells, on every tab.
-    // Each formula is worked out twice, with the cells as they were and as they are now, and only
-    // a formula whose answer moves is given its new figure. The rest are left exactly as they were.
     var cleared = {}; Object.keys(edits).forEach(function (k) { if (edits[k].kind === 'clear') cleared[k] = 1; });
-    var newVals = {}; // sheet name -> { ref: value }
+    var newVals = {};
     if (Object.keys(cleared).length) {
       var before = recalc(XLSX, wb, null, null), after = recalc(XLSX, wb, book.sheet, cleared);
       Object.keys(after).forEach(function (sn) {
@@ -407,10 +423,14 @@
     });
 
     var dc = dropComments(zip, path, xml); xml = dc.xml; counts.comments = dc.removed;
+    var dp = dropSheetProtection(xml); xml = dp.xml; counts.unprotected += dp.removed;
     zip.put(path, xml);
 
-    // Excel works every formula out again when the file is opened
     var wbx = zip.text('xl/workbook.xml');
+    wbx = wbx.replace(/<(?:\w+:)?workbookProtection\b[^>]*?(?:\/>|>[\s\S]*?<\/(?:\w+:)?workbookProtection>)/g, function () {
+      counts.unprotected++;
+      return '';
+    });
     if (/<(\w+:)?calcPr\b/.test(wbx)) wbx = wbx.replace(/<((?:\w+:)?calcPr\b)([^>]*?)(\/?)>/, function (_, n, a, sl) { return '<' + n + a.replace(/\sfullCalcOnLoad="[^"]*"/, '') + ' fullCalcOnLoad="1"' + sl + '>'; });
     else wbx = wbx.replace(/(<\/(?:\w+:)?definedNames>|<\/(?:\w+:)?sheets>)(?![\s\S]*<\/(?:\w+:)?definedNames>)/, '$1<calcPr fullCalcOnLoad="1"/>');
     zip.put('xl/workbook.xml', wbx);
@@ -419,7 +439,7 @@
       bytes: zip.bytes(), name: nextName(opts.fileName, info, newFrom, newTo, newPeriod),
       from: info.from, to: info.to, newFrom: newFrom, newTo: newTo, days: info.days, period: info.period, newPeriod: newPeriod,
       source: info.source, oddHeadings: info.odd, counts: counts, codes: codeList, recalculated: recalculated, sheet: book.sheet,
-      blocks: book.blocks.length
+      blocks: book.blocks.length, decrypted: decrypted
     };
   }
 
