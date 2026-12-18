@@ -1221,9 +1221,9 @@
     });
   }
 
-  // ---------- next period (#next) ----------
+// ---------- next period (#next) ----------
   // Each site workbook made ready for next period; see nextperiod.js. Only the Client tab's dates,
-  // holiday hours, memo amounts and comments change, and the file name.
+  // holiday hours, memo amounts and comments change, and the file name. Saved without a password.
   var NP = window.NextPeriod;
   state.next = { from: null, period: null, codes: false };
   function nextFiles() { return state.files.filter(function (f) { return f.page === 'next'; }).sort(function (a, b) { return a.order - b.order; }); }
@@ -1248,8 +1248,7 @@
     return { from: from, autoFrom: autoFrom, period: period, days: days, auto: auto };
   }
   function npSave(f, r) {
-    var p = (f.encrypted && f.password) ? DEC.encrypt(XLSX.CFB, r.bytes, f.password, f.raw) : Promise.resolve(r.bytes);
-    return p.then(function (bytes) { return { name: r.name, bytes: bytes }; });
+    return Promise.resolve({ name: r.name, bytes: r.bytes });
   }
   function npDownload(name, bytes, type) {
     var a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([bytes], { type: type || 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
@@ -1298,13 +1297,12 @@
         if (au && au.newFrom !== S.autoFrom) notes.push('This workbook was for ' + npRange(x.from, x.to) + ', not the same period as the others. It still gets the dates above.');
         if (x.oddHeadings) notes.push('Some day headings did not match the rest. They all show the new dates now.');
         if (x.counts.formulasLeft) notes.push(x.counts.formulasLeft + ' day heading' + (x.counts.formulasLeft === 1 ? ' is a formula and was' : 's are formulas and were') + ' left as they are.');
-        if (f.encrypted && !f.password) notes.push('The password could not be kept, so the new file has none.');
       }
       var ch = x ? [x.counts.dates + ' day heading' + (x.counts.dates === 1 ? '' : 's'),
         x.counts.hol + ' holiday hours', x.counts.memo + ' memo amount' + (x.counts.memo === 1 ? '' : 's'), x.counts.comments + ' comment' + (x.counts.comments === 1 ? '' : 's')]
         .concat(codes ? [x.counts.codes + ' day code' + (x.counts.codes === 1 ? '' : 's') + (x.counts.codes ? ' (' + Object.keys(x.codes).map(function (k) { return x.codes[k] + ' ' + k; }).join(', ') + ')' : '')] : []) : [];
       return '<tr><td><b>' + esc(f.name) + '</b>' + (status ? '<div>' + status + '</div>' : '') + (x ? '<div class="muted small">' + esc(npRange(x.from, x.to)) + (x.period != null ? ' &middot; Period ' + x.period : '') + '</div>' : '') + '</td>' +
-        '<td>' + (x ? '<b>' + esc(x.name) + '</b><div class="muted small">' + esc(npRange(x.newFrom, x.newTo)) + (f.encrypted && f.password ? ' &middot; same password' : '') + '</div>' : '') + '</td>' +
+        '<td>' + (x ? '<b>' + esc(x.name) + '</b><div class="muted small">' + esc(npRange(x.newFrom, x.newTo)) + (f.encrypted ? ' &middot; unlocked' : '') + '</div>' : '') + '</td>' +
         '<td class="small">' + (x ? 'Changed: ' + ch.join(' &middot; ') : '') + (notes.length ? '<ul class="notes">' + notes.map(function (n) { return '<li>' + esc(n) + '</li>'; }).join('') + '</ul>' : '') + '</td>' +
         '<td class="no-print">' + (x ? '<button class="btn" type="button" data-npdl="' + f.id + '">Download</button>' : '') + '</td>' +
         '<td class="no-print"><button class="iconbtn" type="button" data-npdel="' + f.id + '" aria-label="Remove ' + esc(f.name) + '">&times;</button></td></tr>';
@@ -1331,7 +1329,7 @@
     $$('[data-npdl]', out).forEach(function (b) {
       b.addEventListener('click', function () {
         var f = files.filter(function (x) { return x.id === b.dataset.npdl; })[0];
-        b.disabled = true; b.textContent = f.encrypted ? 'Adding the password…' : 'Preparing…';
+        b.disabled = true; b.textContent = 'Preparing…';
         npSave(f, f._np.res).then(function (o) { npDownload(o.name, o.bytes); }).catch(function (e) { toast('Could not make the workbook: ' + e.message); })
           .then(function () { b.disabled = false; b.textContent = 'Download'; });
       });
@@ -1350,59 +1348,6 @@
         .then(function () { all.disabled = false; all.textContent = 'Download all (' + good + ') as one .zip'; });
     });
   }
-
-  function renderSick(out) {
-    $('#empty').hidden = true; $('#fileTabs').hidden = true; drop.hidden = true;
-    var ps = sickPeriods();
-    if (!state.sickPeriod || ps.indexOf(state.sickPeriod) < 0) state.sickPeriod = ps[0] || null;
-    if (!ps.length) {
-      out.innerHTML = '<div class="card sick-empty"><h2>Sickness to send to payroll</h2><p>Nothing yet. Every workbook you check on the <a href="#check">Site checker</a> adds its sick days (S and SSP) here, so by the end of the period this page lists everyone\'s sickness from all your sheets.</p></div>';
-      return;
-    }
-    var pk = state.sickPeriod, d = sickLoad(pk), rows = sickRows(d, pk), books = Object.keys(d.books).sort();
-    d.sent = d.sent || {};
-    var sent = rows.filter(function (x) { return d.sent[x.key]; }).length;
-    var total = rows.reduce(function (t, x) { return t + x.dates.length + x.undated; }, 0);
-    out.innerHTML = '<div class="sick-periods no-print" role="tablist" aria-label="Period">' + ps.map(function (x) {
-        return '<button type="button" role="tab" class="chip' + (x === pk ? ' on' : '') + '" aria-selected="' + (x === pk) + '" data-sickperiod="' + x + '">' + esc(sickPeriodLabel(x, true)) + '</button>';
-      }).join('') + '</div>' +
-      '<div class="card sick">' +
-      '<div class="sick-head"><div><h2>Sickness to send to payroll</h2><div class="muted">' + esc(sickPeriodLabel(pk)) + ' &middot; ' + books.length + ' workbook' + (books.length === 1 ? '' : 's') + ' checked &middot; ' + rows.length + ' ' + (rows.length === 1 ? 'person' : 'people') + ', ' + total + ' sick day' + (total === 1 ? '' : 's') + '</div></div>' +
-        '<span class="grow"></span>' + (pk === ps[0] ? '<span class="sev ok no-print">Current period</span>' : '<span class="sev no-print">Earlier period</span>') +
-        '<button class="btn no-print" type="button" data-act="sickxlsx">Download Excel</button><button class="btn primary no-print" type="button" data-act="sickprint">Print</button></div>' +
-      '<div class="sick-books no-print">' + books.map(function (bk) {
-        var b = d.books[bk];
-        return '<span class="sick-book" title="' + esc(b.file) + '"><b>' + esc(bk) + '</b> ' + b.people.length + ' sick &middot; checked ' + esc(fmtDate(b.at)) + ' <button class="iconbtn" type="button" data-sickdel="' + esc(bk) + '" aria-label="Remove ' + esc(bk) + '">&times;</button></span>';
-      }).join('') + '<span class="muted small">Check each site\'s workbook on the Site checker and it is added here. Checking it again replaces it.</span></div>' +
-      (rows.length ? '<div class="table-wrap"><table class="tbl sicktbl"><thead><tr><th>Emp No</th><th>Name</th><th>Site</th><th>Sick spells (calendar days)</th><th class="num">Days sick</th><th class="num">SSP &pound;</th><th>Code</th><th>Sick note</th><th class="no-print">Sent</th><th class="print-only">Sent</th></tr></thead><tbody>' +
-        rows.map(function (x) {
-          var dates = x.spells.map(function (sp) { return spellText(sp); });
-          if (x.undated) dates.push(x.undated + ' undated cell(s)');
-          var note = x.fitNote ? 'Sick note needed (more than ' + x.noteDays + ' calendar days)' : 'Self-certify';
-          return '<tr class="' + (d.sent[x.key] ? 'rowok' : x.fitNote ? 'rowwarn' : '') + '"><td>' + esc(x.empNo) + '</td><td>' + esc(x.name) + '</td><td>' + x.sites.map(esc).join('<br>') + '</td><td>' + dates.map(esc).join('<br>') + '</td>' +
-            '<td class="num">' + (x.dates.length + x.undated) + '</td><td class="num" title="' + esc(sspTip(x.sspCalc)) + '">' + x.sspCalc.amount.toFixed(2) + (x.sspCalc.notes.length || x.sspCalc.capped ? '*' : '') + '</td><td>' + esc(x.codes.join(', ')) + '</td><td class="small">' + esc(note) + '</td>' +
-            '<td class="no-print"><label class="tick"><input type="checkbox" data-sicksent="' + esc(x.key) + '"' + (d.sent[x.key] ? ' checked' : '') + '> ' + (d.sent[x.key] ? esc(fmtDate(d.sent[x.key])) : '') + '</label></td><td class="print-only"><span class="tickbox"></span></td></tr>';
-        }).join('') + '</tbody></table></div>' +
-        '<p class="muted small sick-foot">' + sent + ' of ' + rows.length + ' sent to payroll.</p>'
-        : '<div class="none"><b>No sickness</b>None of the workbooks checked for this period has S or SSP days.</div>') +
-      '</div>';
-    $$('[data-sickperiod]', out).forEach(function (b) { b.addEventListener('click', function () { state.sickPeriod = b.dataset.sickperiod; render(); }); });
-    $$('[data-sickdel]', out).forEach(function (b) { b.addEventListener('click', function () { delete d.books[b.dataset.sickdel]; sickSave(pk, d); render(); }); });
-    $$('[data-sicksent]', out).forEach(function (cb) { cb.addEventListener('change', function () { if (cb.checked) d.sent[cb.dataset.sicksent] = Date.now(); else delete d.sent[cb.dataset.sicksent]; sickSave(pk, d); render(); }); });
-    $('[data-act="sickprint"]', out).addEventListener('click', function () { window.print(); });
-    $('[data-act="sickxlsx"]', out).addEventListener('click', function () {
-      var aoa = [['Sickness to send to payroll', sickPeriodLabel(pk).replace(/·/g, '-')], [], ['Emp No', 'Name', 'Site', 'Sick spells (calendar days)', 'Days sick', 'SSP £', 'How SSP was worked out', 'Code', 'Sick note', 'Each sick date']];
-      rows.forEach(function (x) {
-        aoa.push([x.empNo, x.name, x.sites.join(', '), x.spells.map(spellText).join('; '), x.dates.length + x.undated, x.sspCalc.amount, sspTip(x.sspCalc).replace(/\n/g, '; '), x.codes.join(', '), x.fitNote ? 'Sick note needed (more than ' + x.noteDays + ' calendar days)' : 'Self-certify',
-          x.dates.map(function (ds) { return ds.split('-').reverse().join('/'); }).join(', ')]);
-      });
-      var wb = XLSX.utils.book_new(), ws = XLSX.utils.aoa_to_sheet(aoa);
-      ws['!cols'] = [{ wch: 10 }, { wch: 28 }, { wch: 28 }, { wch: 36 }, { wch: 6 }, { wch: 9 }, { wch: 60 }, { wch: 8 }, { wch: 32 }, { wch: 60 }];
-      XLSX.utils.book_append_sheet(wb, ws, 'Sickness');
-      XLSX.writeFile(wb, 'Sickness to send to payroll - ' + sickPeriodLabel(pk).replace(/[–·]/g, '-').replace(/\s+/g, ' ') + '.xlsx');
-    });
-  }
-
   // ---------- sheet view ----------
   function panelSheet(f, p) {
     var R = f.result, wb = f.wb;
